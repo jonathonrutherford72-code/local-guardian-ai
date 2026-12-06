@@ -1,0 +1,850 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Local Guardian AI — Security & Media Organizer</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --panel: #131a2e;
+      --panel-2: #1a233d;
+      --border: #263356;
+      --text: #e6ecff;
+      --muted: #93a4cc;
+      --accent: #4f8cff;
+      --accent-2: #7c5cff;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --critical: #ff2e63;
+      --radius: 12px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top right, #162142 0%, var(--bg) 55%);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 16px 28px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(11, 16, 32, 0.9);
+      backdrop-filter: blur(8px);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .logo {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 18px;
+      box-shadow: 0 4px 18px rgba(79, 140, 255, 0.35);
+    }
+    .brand h1 { margin: 0; font-size: 18px; letter-spacing: 0.2px; }
+    .brand p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+    .pills { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .pill {
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.ok { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+    .dot.warn { background: var(--warn); }
+    .dot.bad { background: var(--danger); }
+
+    .container { max-width: 1280px; margin: 0 auto; padding: 22px 24px 60px; }
+
+    .drives-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .drive-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 13px 15px;
+    }
+    .drive-head { display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; }
+    .drive-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .bar {
+      height: 6px;
+      border-radius: 999px;
+      background: #0d1326;
+      margin-top: 8px;
+      overflow: hidden;
+    }
+    .bar > div {
+      height: 100%;
+      background: linear-gradient(90deg, var(--accent), var(--accent-2));
+      border-radius: 999px;
+    }
+
+    .tabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 18px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 10px;
+      flex-wrap: wrap;
+    }
+    .tab-btn {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid transparent;
+      padding: 10px 16px;
+      border-radius: 10px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 14px;
+      transition: all 0.15s ease;
+    }
+    .tab-btn:hover { background: var(--panel); color: var(--text); }
+    .tab-btn.active {
+      background: linear-gradient(135deg, rgba(79,140,255,0.18), rgba(124,92,255,0.18));
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      margin-bottom: 16px;
+    }
+    .card h2 { margin: 0 0 6px; font-size: 17px; }
+    .card .desc { margin: 0 0 14px; font-size: 13px; color: var(--muted); line-height: 1.5; }
+
+    .btn-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    button.btn {
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      padding: 9px 15px;
+      border-radius: 9px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.08s ease, background 0.15s ease, border-color 0.15s ease;
+    }
+    button.btn:hover:not(:disabled) { border-color: var(--accent); background: #222e4f; }
+    button.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    button.btn.primary {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      border-color: transparent;
+      color: #fff;
+    }
+    button.btn.primary:hover:not(:disabled) { filter: brightness(1.08); }
+    button.btn.danger { background: rgba(239, 68, 68, 0.18); border-color: var(--danger); color: #fecaca; }
+    button.btn.danger:hover:not(:disabled) { background: rgba(239, 68, 68, 0.32); }
+    button.btn.success { background: rgba(34, 197, 94, 0.18); border-color: var(--ok); color: #bbf7d0; }
+
+    .toggle-row { display: flex; gap: 18px; flex-wrap: wrap; margin: 12px 0 14px; font-size: 13px; color: var(--muted); }
+    .toggle-row label { display: flex; align-items: center; gap: 7px; cursor: pointer; }
+
+    .log-box {
+      background: #070b16;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 12px;
+      font-family: Consolas, monospace;
+      font-size: 12px;
+      color: #a7c5ff;
+      max-height: 170px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      margin-top: 12px;
+      display: none;
+    }
+    .log-box.visible { display: block; }
+
+    .stats-strip {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .stat-box {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      min-width: 135px;
+    }
+    .stat-box .num { font-size: 20px; font-weight: 700; }
+    .stat-box .lbl { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th, td {
+      text-align: left;
+      padding: 10px 10px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 0.4px; }
+    .path-cell { font-family: Consolas, monospace; font-size: 12px; color: #c7d6ff; word-break: break-all; }
+    .arrow { color: var(--ok); font-weight: 700; margin: 4px 0; display: block; }
+
+    .badge {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.3px;
+    }
+    .badge.Critical { background: rgba(255, 46, 99, 0.22); color: #ff7aa0; border: 1px solid var(--critical); }
+    .badge.High { background: rgba(239, 68, 68, 0.2); color: #fca5a5; border: 1px solid var(--danger); }
+    .badge.Medium { background: rgba(245, 158, 11, 0.2); color: #fde68a; border: 1px solid var(--warn); }
+    .badge.Low, .badge.Benign { background: rgba(34, 197, 94, 0.16); color: #86efac; border: 1px solid var(--ok); }
+    .badge.MOVE_FOLDER, .badge.MOVE_LOOSE_GROUP { background: rgba(79, 140, 255, 0.2); color: #93c5fd; border: 1px solid var(--accent); }
+    .badge.RELOCATE_MANGA { background: rgba(124, 92, 255, 0.22); color: #c4b5fd; border: 1px solid var(--accent-2); }
+    .badge.DELETE_CORRUPT { background: rgba(239, 68, 68, 0.2); color: #fca5a5; border: 1px solid var(--danger); }
+    .badge.DELETE_JUNK { background: rgba(245, 158, 11, 0.2); color: #fde68a; border: 1px solid var(--warn); }
+
+    .ai-note { font-size: 12px; color: #b9c9f0; margin-top: 4px; line-height: 1.45; }
+    .empty-state {
+      text-align: center;
+      padding: 28px;
+      color: var(--muted);
+      background: rgba(13, 19, 38, 0.55);
+      border-radius: 10px;
+      border: 1px dashed var(--border);
+    }
+
+    .chat-box {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-height: 420px;
+      overflow-y: auto;
+      background: #090e1d;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      margin-bottom: 12px;
+    }
+    .msg {
+      padding: 10px 13px;
+      border-radius: 10px;
+      max-width: 85%;
+      font-size: 13px;
+      line-height: 1.5;
+      white-space: pre-wrap;
+    }
+    .msg.user { align-self: flex-end; background: #213666; border: 1px solid #355499; }
+    .msg.ai { align-self: flex-start; background: var(--panel-2); border: 1px solid var(--border); }
+    .chat-input-row { display: flex; gap: 10px; }
+    .chat-input-row input {
+      flex: 1;
+      background: #090e1d;
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 11px 14px;
+      border-radius: 9px;
+      font-size: 14px;
+    }
+    .chat-input-row input:focus { outline: none; border-color: var(--accent); }
+    .toast {
+      position: fixed;
+      bottom: 22px;
+      right: 22px;
+      background: #1b2747;
+      border: 1px solid var(--accent);
+      color: #fff;
+      padding: 12px 18px;
+      border-radius: 10px;
+      font-size: 13px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+      display: none;
+      z-index: 99;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="logo">LG</div>
+      <div>
+        <h1>Local Guardian AI</h1>
+        <p>100% Offline Malware Scanner &amp; Jellyfin Media Organizer (Preview &amp; 1-Click Approve)</p>
+      </div>
+    </div>
+    <div class="pills">
+      <div class="pill" id="aiPill"><span class="dot warn"></span>Local AI: Checking...</div>
+      <select id="modelSelect" onchange="switchModel()" style="background:var(--panel-2);color:var(--text);border:1px solid var(--border);border-radius:999px;padding:6px 12px;font-size:12px;font-weight:600;cursor:pointer;" title="Switch active local Ollama model"></select>
+      <div class="pill" id="defPill"><span class="dot warn"></span>Defender: Checking...</div>
+      <div class="pill" id="qbitPill"><span class="dot ok"></span>qBittorrent: Checking...</div>
+      <button class="btn" onclick="refreshStatus()">Refresh</button>
+    </div>
+  </header>
+
+  <div class="container">
+    <div class="drives-grid" id="drivesGrid"></div>
+
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="security">Security &amp; Malware Guardian</button>
+      <button class="tab-btn" data-tab="media">Media Library Organizer</button>
+      <button class="tab-btn" data-tab="quarantine">Quarantine &amp; Undo History</button>
+      <button class="tab-btn" data-tab="chat">Ask Local AI</button>
+    </div>
+
+    <!-- TAB 1: SECURITY -->
+    <section id="tab-security" class="tab-panel active">
+      <div class="card">
+        <h2>PC Malware &amp; Suspicious Program Scanner</h2>
+        <p class="desc">
+          Combines <b>Microsoft Defender</b> with a deep local hunt for disguised executables (like <code>.mkv.exe</code>),
+          hidden scripts in your Movies/TV/Anime/Downloads folders, unsigned Startup/Registry persistence entries,
+          and suspicious processes — then uses <b>Qwen 2.5 7B</b> locally to explain every finding in plain English.
+          Nothing is ever quarantined or removed until you check and approve it.
+        </p>
+        <div class="btn-row">
+          <button class="btn primary" id="btnSecQuick" onclick="startSecurityScan('quick_ai')">Quick Defender + AI Security Scan</button>
+          <button class="btn" id="btnSecMedia" onclick="startSecurityScan('media_downloads')">Fast Hunt: Media Drives, Downloads &amp; Startup</button>
+          <button class="btn" id="btnSecFull" onclick="startSecurityScan('full_defender')">Full PC Defender + AI Scan</button>
+          <button class="btn" onclick="updateDefender()">Update Defender Definitions</button>
+        </div>
+        <div class="toggle-row">
+          <label><input type="checkbox" id="secUseAi" checked /> Analyze findings with active Local AI model</label>
+        </div>
+        <div class="log-box" id="secLog"></div>
+      </div>
+
+      <div class="card" id="secResultsCard" style="display:none;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+          <h2 style="margin:0;">Security Scan Findings (Review &amp; Approve)</h2>
+          <div class="btn-row">
+            <button class="btn" onclick="toggleAllCheckboxes('sec-chk', true)">Select All</button>
+            <button class="btn" onclick="toggleAllCheckboxes('sec-chk', false)">Select None</button>
+            <button class="btn danger" onclick="applySelectedSecurity()">Quarantine / Disable Selected</button>
+          </div>
+        </div>
+        <div class="stats-strip" id="secStats"></div>
+        <div id="secTableWrap"></div>
+      </div>
+    </section>
+
+    <!-- TAB 2: MEDIA ORGANIZER -->
+    <section id="tab-media" class="tab-panel">
+      <div class="card">
+        <h2>Jellyfin &amp; VLC Media Cleanup &amp; Organization</h2>
+        <p class="desc">
+          Maintains and verifies your configured <b>Movies</b> (with <code>Collections\</code>), <b>TV Shows</b>, and <b>Anime</b>
+          libraries for Jellyfin &amp; VLC (relocating misplaced <code>.cbz</code> manga archives). Automatically skips active
+          qBittorrent transfers, verifies video playability with <code>ffprobe</code>, and <b>strictly safeguards all subtitles, audio tracks, and fonts</b>.
+        </p>
+        <div class="toggle-row" id="mediaLibToggles">
+          <label><input type="checkbox" class="lib-chk" value="movies" checked /> Movies</label>
+          <label><input type="checkbox" class="lib-chk" value="tv" checked /> TV Shows</label>
+          <label><input type="checkbox" class="lib-chk" value="anime" checked /> Anime</label>
+          <label><input type="checkbox" id="mediaDeepProbe" /> Deep <code>ffprobe</code> check every video (thorough, takes longer)</label>
+          <label><input type="checkbox" id="mediaUseAi" checked /> Use active Local AI model for naming &amp; Collections</label>
+        </div>
+        <div class="btn-row">
+          <button class="btn primary" id="btnMediaPreview" onclick="startMediaPreview()">Scan &amp; Preview Changes (Dry Run)</button>
+        </div>
+        <div class="log-box" id="mediaLog"></div>
+      </div>
+
+      <div class="card" id="mediaResultsCard" style="display:none;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+          <h2 style="margin:0;">Proposed Media Changes (Preview &amp; 1-Click Approve)</h2>
+          <div class="btn-row">
+            <button class="btn" onclick="toggleAllCheckboxes('media-chk', true)">Select All</button>
+            <button class="btn" onclick="toggleAllCheckboxes('media-chk', false)">Select None</button>
+            <button class="btn success" onclick="applySelectedMedia()">Approve &amp; Apply Selected</button>
+          </div>
+        </div>
+        <div class="stats-strip" id="mediaStats"></div>
+        <div id="mediaTableWrap"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: QUARANTINE & HISTORY -->
+    <section id="tab-quarantine" class="tab-panel">
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <h2>Quarantine Vault (1-Click Restore or Permanent Delete)</h2>
+          <button class="btn" onclick="loadQuarantineAndHistory()">Refresh Vault</button>
+        </div>
+        <p class="desc">Quarantined files are neutralized with <code>.quarantined</code> so they cannot run. Disabled startup registry keys are backed up here too.</p>
+        <div id="quarantineWrap"></div>
+      </div>
+
+      <div class="card">
+        <h2>Media Organization Move History (1-Click Undo)</h2>
+        <p class="desc">Every approved media organization batch is recorded here so you can roll back moves anytime.</p>
+        <div id="historyWrap"></div>
+      </div>
+    </section>
+
+    <!-- TAB 4: LOCAL AI CHAT -->
+    <section id="tab-chat" class="tab-panel">
+      <div class="card">
+        <h2>Ask Local Guardian AI (100% Offline)</h2>
+        <p class="desc">Ask about a suspicious filename, a Windows startup item, or how a movie/anime series should be organized for Jellyfin.</p>
+        <div class="chat-box" id="chatBox">
+          <div class="msg ai">Hi! I'm running 100% locally on your PC via Ollama. Ask me anything about suspicious files, Windows security, or organizing your Movies, TV, and Anime drives!</div>
+        </div>
+        <div class="chat-input-row">
+          <input type="text" id="chatInput" placeholder="e.g., Is a .lnk file inside a movie folder safe? Or how should I organize Attack on Titan?" onkeydown="if(event.key==='Enter') sendChat()" />
+          <button class="btn primary" id="btnSendChat" onclick="sendChat()">Send</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    let currentSecFindings = [];
+    let currentMediaPlan = null;
+
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+        if (btn.dataset.tab === 'quarantine') loadQuarantineAndHistory();
+      });
+    });
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.style.display = 'block';
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => { el.style.display = 'none'; }, 4000);
+    }
+
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    function toggleAllCheckboxes(cls, checked) {
+      document.querySelectorAll('.' + cls).forEach(cb => { cb.checked = checked; });
+    }
+
+    async function api(path, method = 'GET', body = null) {
+      const opts = { method, headers: {} };
+      if (body !== null) {
+        opts.headers['Content-Type'] = 'application/json';
+        opts.body = JSON.stringify(body);
+      }
+      const res = await fetch(path, opts);
+      return await res.json();
+    }
+
+    async function refreshStatus() {
+      try {
+        const s = await api('/api/status');
+        const aiPill = document.getElementById('aiPill');
+        if (s.ai.online && s.ai.model_installed) {
+          aiPill.innerHTML = `<span class="dot ok"></span>Local AI: ${esc(s.ai.model)} Ready`;
+        } else if (s.ai.online) {
+          aiPill.innerHTML = `<span class="dot warn"></span>Ollama Online (pulling ${esc(s.ai.model)})`;
+        } else {
+          aiPill.innerHTML = `<span class="dot bad"></span>Ollama Offline <button class="btn" style="padding:2px 8px;font-size:11px;margin-left:6px" onclick="startAi()">Start</button>`;
+        }
+
+        const ms = document.getElementById('modelSelect');
+        const models = s.ai.available_models || [];
+        if (models.length) {
+          ms.style.display = 'inline-block';
+          ms.innerHTML = models.map(m => `<option value="${esc(m)}" ${m === s.ai.model ? 'selected' : ''}>Model: ${esc(m)}</option>`).join('');
+        } else {
+          ms.style.display = 'none';
+        }
+
+        const defPill = document.getElementById('defPill');
+        if (s.defender && s.defender.realtime) {
+          defPill.innerHTML = `<span class="dot ok"></span>Defender Active (${esc(s.defender.sig_version || 'OK')})`;
+        } else if (s.defender && s.defender.mpcmdrun_available) {
+          defPill.innerHTML = `<span class="dot warn"></span>Defender CLI Ready`;
+        } else {
+          defPill.innerHTML = `<span class="dot bad"></span>Defender Unavailable`;
+        }
+
+        const qbitPill = document.getElementById('qbitPill');
+        if (s.qbittorrent.online) {
+          qbitPill.innerHTML = `<span class="dot ok"></span>qBittorrent (${s.qbittorrent.active_downloads} active protected)`;
+        } else {
+          qbitPill.innerHTML = `<span class="dot ok"></span>qBittorrent Idle`;
+        }
+
+        const dg = document.getElementById('drivesGrid');
+        dg.innerHTML = (s.drives || []).map(d => `
+          <div class="drive-card">
+            <div class="drive-head"><span>${esc(d.drive)} ${esc(d.label)}</span><span>${d.free_gb} GB free</span></div>
+            <div class="drive-sub">${d.used_gb} GB used of ${d.total_gb} GB (${d.used_pct}%)</div>
+            <div class="bar"><div style="width:${Math.min(100, d.used_pct)}%"></div></div>
+          </div>
+        `).join('');
+
+        if (s.media_libraries) {
+          document.querySelectorAll('.lib-chk').forEach(cb => {
+            const info = s.media_libraries[cb.value];
+            if (info && info.label && cb.parentElement) {
+              cb.parentElement.lastChild.textContent = ' ' + info.label;
+            }
+          });
+        }
+      } catch (e) {
+        showToast('Failed to load status: ' + e.message);
+      }
+    }
+
+    async function startAi() {
+      showToast('Starting local Ollama server...');
+      await api('/api/ai/start', 'POST', {});
+      setTimeout(refreshStatus, 1200);
+    }
+
+    async function switchModel() {
+      const model = document.getElementById('modelSelect').value;
+      if (!model) return;
+      const res = await api('/api/ai/model', 'POST', { model });
+      if (res.ok) {
+        showToast('Switched active Local AI model to ' + model);
+        refreshStatus();
+      } else {
+        showToast('Failed to switch model: ' + (res.error || 'Unknown'));
+      }
+    }
+
+    function pollJob(jobId, logEl, onDone) {
+      logEl.classList.add('visible');
+      const timer = setInterval(async () => {
+        try {
+          const j = await api('/api/jobs/' + jobId);
+          logEl.textContent = (j.logs || []).join('\n');
+          logEl.scrollTop = logEl.scrollHeight;
+          if (j.status === 'done' || j.status === 'error') {
+            clearInterval(timer);
+            onDone(j);
+          }
+        } catch (e) {
+          clearInterval(timer);
+          onDone({ status: 'error', error: e.message });
+        }
+      }, 1200);
+    }
+
+    async function updateDefender() {
+      const logEl = document.getElementById('secLog');
+      const res = await api('/api/security/update-defender', 'POST', {});
+      showToast('Updating Windows Defender definitions...');
+      pollJob(res.job_id, logEl, j => {
+        if (j.status === 'done' && j.result && j.result.ok) {
+          showToast('Windows Defender definitions updated!');
+        } else {
+          showToast('Defender update finished (check log).');
+        }
+        refreshStatus();
+      });
+    }
+
+    async function startSecurityScan(mode) {
+      const logEl = document.getElementById('secLog');
+      const useAi = document.getElementById('secUseAi').checked;
+      ['btnSecQuick','btnSecMedia','btnSecFull'].forEach(id => document.getElementById(id).disabled = true);
+      const res = await api('/api/security/scan', 'POST', { mode, use_ai: useAi });
+      pollJob(res.job_id, logEl, j => {
+        ['btnSecQuick','btnSecMedia','btnSecFull'].forEach(id => document.getElementById(id).disabled = false);
+        if (j.status === 'done' && j.result) {
+          renderSecurityResults(j.result);
+          showToast(`Security scan complete: ${j.result.summary.total_findings} item(s) to review.`);
+        } else {
+          showToast('Scan error: ' + (j.error || 'Unknown error'));
+        }
+        refreshStatus();
+      });
+    }
+
+    function renderSecurityResults(report) {
+      currentSecFindings = report.findings || [];
+      document.getElementById('secResultsCard').style.display = 'block';
+      const sm = report.summary || {};
+      document.getElementById('secStats').innerHTML = `
+        <div class="stat-box"><div class="num">${sm.total_findings || 0}</div><div class="lbl">Total Flagged</div></div>
+        <div class="stat-box"><div class="num" style="color:var(--critical)">${sm.critical || 0}</div><div class="lbl">Critical</div></div>
+        <div class="stat-box"><div class="num" style="color:var(--danger)">${sm.high || 0}</div><div class="lbl">High</div></div>
+        <div class="stat-box"><div class="num" style="color:var(--warn)">${sm.medium || 0}</div><div class="lbl">Medium</div></div>
+        <div class="stat-box"><div class="num" style="color:var(--ok)">${report.ai_used ? 'Qwen 2.5 7B' : 'Rules Only'}</div><div class="lbl">Analysis Engine</div></div>
+      `;
+      const wrap = document.getElementById('secTableWrap');
+      if (!currentSecFindings.length) {
+        wrap.innerHTML = `<div class="empty-state">No malware, disguised executables, or suspicious persistence entries were found! Your PC and media drives look clean.</div>`;
+        return;
+      }
+      wrap.innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th style="width:36px">Pick</th>
+              <th style="width:100px">Risk</th>
+              <th>Item &amp; Location</th>
+              <th>Local AI Analysis &amp; Recommended Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${currentSecFindings.map((f, idx) => `
+              <tr>
+                <td><input type="checkbox" class="sec-chk" data-idx="${idx}" ${(f.risk_level === 'Critical' || f.risk_level === 'High') ? 'checked' : ''} /></td>
+                <td><span class="badge ${esc(f.risk_level)}">${esc(f.risk_level)}</span></td>
+                <td>
+                  <b>${esc(f.name)}</b> <span style="color:var(--muted);font-size:12px;">(${esc(f.category)})</span>
+                  <div class="path-cell">${esc(f.path)}</div>
+                  ${f.command ? `<div class="ai-note">Command: <code>${esc(f.command)}</code></div>` : ''}
+                  ${f.signature_status ? `<div class="ai-note">Signature: <b>${esc(f.signature_status)}</b> ${f.signer ? '('+esc(f.signer.slice(0,60))+')' : ''}</div>` : ''}
+                </td>
+                <td>
+                  <div><b>${esc(f.verdict)}</b> &mdash; <span style="color:var(--accent)">${esc(f.recommended_action)}</span></div>
+                  <div class="ai-note">${esc(f.explanation)}</div>
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `;
+    }
+
+    async function applySelectedSecurity() {
+      const checked = [...document.querySelectorAll('.sec-chk:checked')].map(cb => currentSecFindings[Number(cb.dataset.idx)]);
+      if (!checked.length) { showToast('No security items selected.'); return; }
+      if (!confirm(`Apply quarantine / disable action to ${checked.length} selected item(s)? (Quarantined items can be restored from the Quarantine Vault.)`)) return;
+      const res = await api('/api/security/action', 'POST', { items: checked });
+      const okCount = (res.results || []).filter(r => r.ok).length;
+      const failMsgs = (res.results || []).filter(r => !r.ok).map(r => `${r.name}: ${r.error}`);
+      showToast(`Completed ${okCount}/${checked.length} action(s).` + (failMsgs.length ? ' Some needed Admin rights.' : ''));
+      if (failMsgs.length) alert('Some items could not be modified:\n\n' + failMsgs.join('\n'));
+      loadQuarantineAndHistory();
+      refreshStatus();
+    }
+
+    async function startMediaPreview() {
+      const libs = [...document.querySelectorAll('.lib-chk:checked')].map(c => c.value);
+      if (!libs.length) { showToast('Pick at least one media library.'); return; }
+      const deep = document.getElementById('mediaDeepProbe').checked;
+      const useAi = document.getElementById('mediaUseAi').checked;
+      const logEl = document.getElementById('mediaLog');
+      document.getElementById('btnMediaPreview').disabled = true;
+      const res = await api('/api/media/preview', 'POST', { libraries: libs, deep_ffprobe: deep, use_ai: useAi });
+      pollJob(res.job_id, logEl, j => {
+        document.getElementById('btnMediaPreview').disabled = false;
+        if (j.status === 'done' && j.result) {
+          renderMediaPlan(j.result);
+          showToast(`Preview ready: ${(j.result.actions || []).length} proposed change(s).`);
+        } else {
+          showToast('Media scan error: ' + (j.error || 'Unknown error'));
+        }
+      });
+    }
+
+    function renderMediaPlan(plan) {
+      currentMediaPlan = plan;
+      document.getElementById('mediaResultsCard').style.display = 'block';
+      const st = plan.stats || {};
+      document.getElementById('mediaStats').innerHTML = `
+        <div class="stat-box"><div class="num">${st.videos_playable || 0} / ${st.videos_checked || 0}</div><div class="lbl">Videos Verified Playable</div></div>
+        <div class="stat-box"><div class="num" style="color:var(--accent)">${st.moves_proposed || 0}</div><div class="lbl">Organize Moves</div></div>
+        <div class="stat-box"><div class="num" style="color:var(--danger)">${st.corrupt_found || 0}</div><div class="lbl">Corrupt Videos</div></div>
+        <div class="stat-box"><div class="num" style="color:var(--warn)">${st.junk_found || 0}</div><div class="lbl">Junk / .part Files</div></div>
+        <div class="stat-box"><div class="num" style="color:var(--ok)">${(st.protected_subtitles_count || 0) + (st.protected_audio_count || 0)}</div><div class="lbl">Subtitles &amp; Audio Safeguarded</div></div>
+        <div class="stat-box"><div class="num">${esc(st.estimated_reclaim_human || '0 B')}</div><div class="lbl">Space to Reclaim</div></div>
+      `;
+      const actions = plan.actions || [];
+      const wrap = document.getElementById('mediaTableWrap');
+      if (!actions.length) {
+        wrap.innerHTML = `<div class="empty-state">Your selected media libraries are already clean, playable, and organized for Jellyfin &amp; VLC!</div>`;
+        return;
+      }
+      wrap.innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th style="width:36px">Pick</th>
+              <th style="width:140px">Action</th>
+              <th>Source &rarr; Destination</th>
+              <th style="width:90px">Size</th>
+              <th>Reason</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${actions.map(a => `
+              <tr>
+                <td><input type="checkbox" class="media-chk" value="${esc(a.id)}" ${a.checked_default ? 'checked' : ''} /></td>
+                <td><span class="badge ${esc(a.type)}">${esc(a.type.replace(/_/g, ' '))}</span></td>
+                <td>
+                  <div class="path-cell">${esc(a.source)}</div>
+                  ${a.destination ? `<span class="arrow">&rarr; ${esc(a.destination)}</span>` : ''}
+                </td>
+                <td>${esc(a.size_human)}</td>
+                <td>
+                  <div>${esc(a.reason)}</div>
+                  ${a.ai_used ? `<div class="ai-note" style="color:#93c5fd">Classified by Qwen 2.5 7B</div>` : ''}
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `;
+    }
+
+    async function applySelectedMedia() {
+      if (!currentMediaPlan) return;
+      const ids = [...document.querySelectorAll('.media-chk:checked')].map(c => c.value);
+      if (!ids.length) { showToast('No media changes selected.'); return; }
+      if (!confirm(`Apply ${ids.length} approved media change(s)? Subtitles & audio are safeguarded, and moves can be undone.`)) return;
+      const res = await api('/api/media/apply', 'POST', { plan_id: currentMediaPlan.id, action_ids: ids });
+      if (res.ok) {
+        showToast(`Applied ${res.applied_count} change(s), reclaimed ${res.reclaimed_human}.`);
+        refreshStatus();
+        loadQuarantineAndHistory();
+      } else {
+        showToast('Error: ' + (res.error || 'Failed'));
+      }
+    }
+
+    async function loadQuarantineAndHistory() {
+      const q = await api('/api/quarantine');
+      const items = q.items || [];
+      const qw = document.getElementById('quarantineWrap');
+      if (!items.length) {
+        qw.innerHTML = `<div class="empty-state">Quarantine vault is empty.</div>`;
+      } else {
+        qw.innerHTML = `
+          <table>
+            <thead><tr><th>Item</th><th>Original Location</th><th>Date</th><th>Status</th><th>Actions</th></tr></thead>
+            <tbody>
+              ${items.map(it => `
+                <tr>
+                  <td><b>${esc(it.filename)}</b><div class="ai-note">${esc(it.reason)}</div></td>
+                  <td class="path-cell">${esc(it.original_path)}</td>
+                  <td>${esc(it.quarantined_at)}</td>
+                  <td><span class="badge ${it.status === 'quarantined' ? 'High' : 'Low'}">${esc(it.status)}</span></td>
+                  <td>
+                    <div class="btn-row">
+                      ${it.status === 'quarantined' ? `<button class="btn success" onclick="restoreQ('${esc(it.id)}')">Restore</button>` : ''}
+                      <button class="btn danger" onclick="deleteQ('${esc(it.id)}')">Delete Permanently</button>
+                    </div>
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        `;
+      }
+
+      const h = await api('/api/media/history');
+      const batches = h.batches || [];
+      const hw = document.getElementById('historyWrap');
+      if (!batches.length) {
+        hw.innerHTML = `<div class="empty-state">No media move batches recorded yet.</div>`;
+      } else {
+        hw.innerHTML = `
+          <table>
+            <thead><tr><th>Batch ID</th><th>Applied At</th><th>Moves</th><th>Status</th><th>Action</th></tr></thead>
+            <tbody>
+              ${batches.map(b => `
+                <tr>
+                  <td><code>${esc(b.batch_id)}</code></td>
+                  <td>${esc(b.applied_at)}</td>
+                  <td>${(b.moves || []).length} item(s)</td>
+                  <td><span class="badge ${b.undone ? 'Medium' : 'Low'}">${b.undone ? 'Undone' : 'Active'}</span></td>
+                  <td>${b.undone ? '' : `<button class="btn" onclick="undoBatch('${esc(b.batch_id)}')">Undo Moves</button>`}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        `;
+      }
+    }
+
+    async function restoreQ(id) {
+      const res = await api('/api/quarantine/restore', 'POST', { id });
+      showToast(res.ok ? 'Item restored to original location!' : ('Restore failed: ' + res.error));
+      loadQuarantineAndHistory();
+      refreshStatus();
+    }
+
+    async function deleteQ(id) {
+      if (!confirm('Permanently delete this quarantined item? This cannot be undone.')) return;
+      const res = await api('/api/quarantine/delete', 'POST', { id });
+      showToast(res.ok ? 'Permanently deleted.' : ('Error: ' + res.error));
+      loadQuarantineAndHistory();
+      refreshStatus();
+    }
+
+    async function undoBatch(batchId) {
+      if (!confirm('Roll back all file/folder moves from batch ' + batchId + '?')) return;
+      const res = await api('/api/media/undo', 'POST', { batch_id: batchId });
+      showToast(res.ok ? `Restored ${res.restored} item(s) to original locations.` : ('Undo failed: ' + res.error));
+      loadQuarantineAndHistory();
+    }
+
+    async function sendChat() {
+      const inp = document.getElementById('chatInput');
+      const msg = inp.value.trim();
+      if (!msg) return;
+      inp.value = '';
+      const box = document.getElementById('chatBox');
+      box.innerHTML += `<div class="msg user">${esc(msg)}</div>`;
+      const thinking = document.createElement('div');
+      thinking.className = 'msg ai';
+      thinking.textContent = 'Thinking locally with Qwen 2.5 7B...';
+      box.appendChild(thinking);
+      box.scrollTop = box.scrollHeight;
+      document.getElementById('btnSendChat').disabled = true;
+
+      try {
+        const res = await api('/api/ai/chat', 'POST', { message: msg });
+        thinking.textContent = res.reply || 'No response.';
+      } catch (e) {
+        thinking.textContent = 'Error contacting local server: ' + e.message;
+      } finally {
+        document.getElementById('btnSendChat').disabled = false;
+        box.scrollTop = box.scrollHeight;
+      }
+    }
+
+    refreshStatus();
+  </script>
+</body>
+</html>

@@ -1,0 +1,40 @@
+{
+  "app_name": "Local Guardian AI",
+  "ollama_url": "http://127.0.0.1:11434",
+  "ollama_model": "huihui_ai/qwen3-abliterated:8b",
+  "dashboard_host": "127.0.0.1",
+  "dashboard_port": 8765,
+  "ffprobe_path": "C:\\Program Files\\Jellyfin\\Server\\ffprobe.exe",
+  "mpcmdrun_path": "C:\\Program Files\\Windows Defender\\MpCmdRun.exe",
+  "qbittorrent_api": "http://127.0.0.1:8080/api/v2/torrents/info",
+  "media_libraries": {
+    "movies": {
+      "label": "Movies (C:\\Media\\Movies)",
+      "path": "C:\\Media\\Movies",
+      "collections_path": "C:\\Media\\Movies\\Collections",
+      "subtitle_archive_path": "C:\\Media\\Movies\\_Subtitles Archive"
+    },
+    "tv": {
+      "label": "TV Shows (C:\\Media\\TV)",
+      "path": "C:\\Media\\TV"
+    },
+    "anime": {
+      "label": "Anime (C:\\Media\\Anime)",
+      "path": "C:\\Media\\Anime",
+      "manga_path": "C:\\Media\\Manga"
+    }
+  },
+  "security_scan_paths": [
+    "C:\\Media\\Movies",
+    "C:\\Media\\TV",
+    "C:\\Media\\Anime"
+  ],
+  "protected_subtitle_exts": [".srt", ".ass", ".ssa", ".sub", ".idx", ".vtt", ".sup", ".mks"],
+  "protected_audio_exts": [".mka", ".flac", ".aac", ".ac3", ".dts", ".mp3", ".ogg", ".opus", ".wav", ".m4a", ".eac3"],
+  "protected_font_exts": [".ttf", ".otf"],
+  "video_exts": [".mkv", ".mp4", ".avi", ".m4v", ".mov", ".wmv", ".ts", ".webm"],
+  "manga_exts": [".cbz", ".cbr", ".epub"],
+  "artwork_exts": [".jpg", ".jpeg", ".png", ".webp", ".svg", ".tbn"],
+  "quarantine_dir": "quarantine",
+  "reports_dir": "reports"
+}

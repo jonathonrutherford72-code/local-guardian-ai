@@ -1,0 +1,357 @@
+"""
+Local Guardian AI — Local Web Dashboard & API Server.
+Runs strictly on 127.0.0.1:8765 using Python standard library only.
+"""
+
+import ctypes
+import json
+import os
+import shutil
+import sys
+import threading
+import time
+import uuid
+import webbrowser
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Dict, List
+from urllib.parse import urlparse
+
+BASE_DIR = Path(__file__).resolve().parent
+CONFIG_PATH = BASE_DIR / "config.json"
+EXAMPLE_CONFIG_PATH = BASE_DIR / "config.example.json"
+STATIC_DIR = BASE_DIR / "static"
+
+sys.path.insert(0, str(BASE_DIR))
+from ai_engine import LocalAIEngine
+from media_organizer import MediaOrganizer
+from security_scanner import SecurityScanner
+
+
+def load_config() -> Dict[str, Any]:
+    if not CONFIG_PATH.exists() and EXAMPLE_CONFIG_PATH.exists():
+        shutil.copy2(str(EXAMPLE_CONFIG_PATH), str(CONFIG_PATH))
+    cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    for key, default_rel in (("quarantine_dir", "quarantine"), ("reports_dir", "reports")):
+        raw = cfg.get(key, default_rel)
+        p = Path(raw)
+        if not p.is_absolute():
+            cfg[key] = str(BASE_DIR / p)
+    return cfg
+
+
+def get_drive_stats(config: Dict[str, Any]) -> List[Dict[str, Any]]:
+    drive_labels: Dict[str, str] = {"C:\\": "System"}
+    custom_labels = config.get("drive_labels", {})
+    for key, lib in config.get("media_libraries", {}).items():
+        lib_path = lib.get("path", "")
+        if len(lib_path) >= 2 and lib_path[1] == ":":
+            root = f"{lib_path[0].upper()}:\\"
+            drive_labels[root] = custom_labels.get(root, lib.get("label", key.title()))
+    for root_k, lbl in custom_labels.items():
+        drive_labels[root_k] = lbl
+
+    drives = []
+    for root, label in drive_labels.items():
+        if not os.path.exists(root):
+            continue
+        try:
+            usage = shutil.disk_usage(root)
+            drives.append({
+                "drive": root,
+                "label": label,
+                "total_gb": round(usage.total / (1024 ** 3), 1),
+                "used_gb": round(usage.used / (1024 ** 3), 1),
+                "free_gb": round(usage.free / (1024 ** 3), 1),
+                "used_pct": round((usage.used / usage.total) * 100, 1) if usage.total else 0,
+            })
+        except Exception:
+            pass
+    return drives
+
+
+class JobManager:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.jobs: Dict[str, Dict[str, Any]] = {}
+
+    def start_job(self, kind: str, target_fn, *args, **kwargs) -> str:
+        job_id = f"job-{uuid.uuid4().hex[:8]}"
+        with self._lock:
+            self.jobs[job_id] = {
+                "id": job_id,
+                "kind": kind,
+                "status": "running",
+                "started_at": datetime.now().strftime("%H:%M:%S"),
+                "logs": [f"[{datetime.now().strftime('%H:%M:%S')}] Started {kind}..."],
+                "result": None,
+                "error": None,
+            }
+
+        def log_cb(msg: str) -> None:
+            with self._lock:
+                if job_id in self.jobs:
+                    self.jobs[job_id]["logs"].append(f"[{datetime.now().strftime('%H:%M:%S')}] {msg}")
+                    self.jobs[job_id]["logs"] = self.jobs[job_id]["logs"][-120:]
+
+        def worker() -> None:
+            try:
+                res = target_fn(*args, log_cb=log_cb, **kwargs)
+                with self._lock:
+                    self.jobs[job_id]["status"] = "done"
+                    self.jobs[job_id]["result"] = res
+                    self.jobs[job_id]["logs"].append(f"[{datetime.now().strftime('%H:%M:%S')}] Completed.")
+            except Exception as exc:
+                with self._lock:
+                    self.jobs[job_id]["status"] = "error"
+                    self.jobs[job_id]["error"] = str(exc)
+                    self.jobs[job_id]["logs"].append(f"[{datetime.now().strftime('%H:%M:%S')}] ERROR: {exc}")
+
+        threading.Thread(target=worker, daemon=True).start()
+        return job_id
+
+    def get_job(self, job_id: str) -> Dict[str, Any]:
+        with self._lock:
+            return self.jobs.get(job_id, {"id": job_id, "status": "not_found"})
+
+
+CONFIG = load_config()
+AI = LocalAIEngine(CONFIG)
+SECURITY = SecurityScanner(CONFIG, AI)
+MEDIA = MediaOrganizer(CONFIG, AI)
+JOBS = JobManager()
+
+
+class DashboardHandler(BaseHTTPRequestHandler):
+    def log_message(self, format: str, *args: Any) -> None:
+        # Keep console quiet unless error
+        pass
+
+    def _send_json(self, data: Any, status: int = 200) -> None:
+        raw = json.dumps(data, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def _send_file(self, path: Path, content_type: str) -> None:
+        if not path.exists():
+            self.send_error(404)
+            return
+        data = path.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _read_json_body(self) -> Dict[str, Any]:
+        length = int(self.headers.get("Content-Length", "0"))
+        if length <= 0:
+            return {}
+        raw = self.rfile.read(length).decode("utf-8", errors="replace")
+        try:
+            return json.loads(raw)
+        except Exception:
+            return {}
+
+    def do_GET(self) -> None:
+        parsed = urlparse(self.path)
+        path = parsed.path
+
+        if path == "/" or path == "/index.html":
+            self._send_file(STATIC_DIR / "index.html", "text/html; charset=utf-8")
+            return
+
+        if path == "/api/status":
+            reports_dir = Path(CONFIG["reports_dir"])
+            recent_reports = []
+            if reports_dir.exists():
+                for rf in sorted(reports_dir.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:10]:
+                    if rf.name == "media_history.json":
+                        continue
+                    recent_reports.append({
+                        "id": rf.stem,
+                        "name": rf.name,
+                        "modified": datetime.fromtimestamp(rf.stat().st_mtime).strftime("%Y-%m-%d %H:%M"),
+                    })
+            qbit_on, qbit_active = MEDIA.get_active_qbittorrent_paths()
+            self._send_json({
+                "app_name": CONFIG.get("app_name", "Local Guardian AI"),
+                "ai": AI.get_status(),
+                "defender": SECURITY.get_defender_status(),
+                "drives": get_drive_stats(CONFIG),
+                "media_libraries": CONFIG.get("media_libraries", {}),
+                "qbittorrent": {"online": qbit_on, "active_downloads": len(qbit_active)},
+                "quarantine_count": sum(1 for q in SECURITY.list_quarantine() if q.get("status") == "quarantined"),
+                "recent_reports": recent_reports,
+            })
+            return
+
+        if path.startswith("/api/jobs/"):
+            job_id = path.split("/")[-1]
+            self._send_json(JOBS.get_job(job_id))
+            return
+
+        if path == "/api/quarantine":
+            self._send_json({"items": SECURITY.list_quarantine()})
+            return
+
+        if path == "/api/media/history":
+            self._send_json({"batches": MEDIA.list_move_history()})
+            return
+
+        if path.startswith("/api/reports/"):
+            rep_id = path.split("/")[-1]
+            if not rep_id.replace("-", "").replace("_", "").isalnum():
+                self._send_json({"error": "Invalid report ID"}, 400)
+                return
+            rp = Path(CONFIG["reports_dir"]) / f"{rep_id}.json"
+            if not rp.exists():
+                self._send_json({"error": "Report not found"}, 404)
+                return
+            self._send_json(json.loads(rp.read_text(encoding="utf-8")))
+            return
+
+        self.send_error(404)
+
+    def do_POST(self) -> None:
+        parsed = urlparse(self.path)
+        path = parsed.path
+        body = self._read_json_body()
+
+        if path == "/api/ai/start":
+            ok = AI.ensure_ollama_running()
+            self._send_json({"ok": ok, "status": AI.get_status()})
+            return
+
+        if path == "/api/ai/model":
+            model_name = str(body.get("model", "")).strip()
+            if not model_name:
+                self._send_json({"ok": False, "error": "Model name is required"}, 400)
+                return
+            AI.set_model(model_name)
+            CONFIG["ollama_model"] = model_name
+            CONFIG_PATH.write_text(json.dumps(CONFIG, indent=2), encoding="utf-8")
+            self._send_json({"ok": True, "model": model_name, "status": AI.get_status()})
+            return
+
+        if path == "/api/ai/chat":
+            msg = str(body.get("message", "")).strip()
+            if not msg:
+                self._send_json({"ok": False, "reply": "Please enter a question."}, 400)
+                return
+            drives = get_drive_stats(CONFIG)
+            drive_txt = ", ".join(f"{d['drive']} {d['label']} ({d['free_gb']} GB free)" for d in drives)
+            libs_txt = ", ".join(
+                f"{k.title()}: {v.get('path', '')}" for k, v in CONFIG.get("media_libraries", {}).items()
+            )
+            ctx = f"Drives: {drive_txt}. Libraries: {libs_txt}."
+            self._send_json(AI.chat(msg, context_summary=ctx))
+            return
+
+        if path == "/api/security/update-defender":
+            job_id = JOBS.start_job("Defender Signature Update", lambda log_cb=None: SECURITY.update_defender_definitions())
+            self._send_json({"job_id": job_id})
+            return
+
+        if path == "/api/security/scan":
+            mode = body.get("mode", "quick_ai")
+            use_ai = bool(body.get("use_ai", True))
+            job_id = JOBS.start_job(
+                f"Security Scan ({mode})",
+                SECURITY.run_full_security_audit,
+                mode=mode,
+                use_ai=use_ai,
+            )
+            self._send_json({"job_id": job_id})
+            return
+
+        if path == "/api/security/action":
+            items = body.get("items", [])
+            results = []
+            for item in items:
+                act_type = item.get("action_type", "quarantine_file")
+                if act_type == "quarantine_file":
+                    res = SECURITY.quarantine_file(item.get("path", ""), reason=item.get("verdict", "Approved quarantine"))
+                elif act_type == "disable_registry_run":
+                    res = SECURITY.disable_registry_startup(
+                        item.get("path", ""), item.get("name", ""), reason=item.get("verdict", "Disabled startup")
+                    )
+                elif act_type == "disable_scheduled_task":
+                    res = SECURITY.disable_scheduled_task(item.get("name", ""))
+                elif act_type == "defender_remediate":
+                    res = SECURITY.run_defender_scan("quick")
+                else:
+                    res = {"ok": False, "error": f"Unknown action type: {act_type}"}
+                results.append({"id": item.get("id"), "name": item.get("name"), **res})
+            self._send_json({"ok": True, "results": results})
+            return
+
+        if path == "/api/quarantine/restore":
+            self._send_json(SECURITY.restore_quarantine_item(str(body.get("id", ""))))
+            return
+
+        if path == "/api/quarantine/delete":
+            self._send_json(SECURITY.delete_quarantine_item(str(body.get("id", ""))))
+            return
+
+        if path == "/api/media/preview":
+            libraries = body.get("libraries", ["movies", "tv", "anime"])
+            deep_ffprobe = bool(body.get("deep_ffprobe", False))
+            use_ai = bool(body.get("use_ai", True))
+            job_id = JOBS.start_job(
+                "Media Library Preview",
+                MEDIA.build_preview_plan,
+                libraries=libraries,
+                deep_ffprobe=deep_ffprobe,
+                use_ai=use_ai,
+            )
+            self._send_json({"job_id": job_id})
+            return
+
+        if path == "/api/media/apply":
+            plan_id = str(body.get("plan_id", ""))
+            action_ids = body.get("action_ids", [])
+            res = MEDIA.apply_plan_actions(plan_id, action_ids)
+            self._send_json(res)
+            return
+
+        if path == "/api/media/undo":
+            batch_id = str(body.get("batch_id", ""))
+            res = MEDIA.undo_move_batch(batch_id)
+            self._send_json(res)
+            return
+
+        self.send_error(404)
+
+
+def main() -> None:
+    host = CONFIG.get("dashboard_host", "127.0.0.1")
+    port = int(CONFIG.get("dashboard_port", 8765))
+    open_browser = "--no-browser" not in sys.argv
+
+    # Ensure Ollama is awake in the background
+    threading.Thread(target=AI.ensure_ollama_running, daemon=True).start()
+
+    server = ThreadingHTTPServer((host, port), DashboardHandler)
+    url = f"http://{host}:{port}"
+    print(f"Local Guardian AI Dashboard running at {url}")
+    print("Press Ctrl+C to stop.")
+
+    if open_browser:
+        threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nShutting down Local Guardian AI.")
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()

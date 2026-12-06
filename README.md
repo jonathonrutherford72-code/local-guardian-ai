@@ -1,0 +1,103 @@
+# Local Guardian AI — Media Hub Maintenance, Verification & Security Suite
+
+**Local Guardian AI** is a **100% offline Windows utility and local web dashboard** built specifically for **media hub maintenance, video playability verification, library organization (Jellyfin / VLC), and security auditing** — powered by **Ollama** (local LLMs), **Microsoft Defender**, and **`ffprobe`**, with zero third-party Python dependencies.
+
+---
+
+## Purpose
+
+Running a self-hosted home media hub (such as **Jellyfin**, **Plex**, or **VLC** libraries across multi-terabyte drives) creates two recurring maintenance challenges:
+
+1. **Media Integrity & Organization**: Incomplete `.part` downloads, zero-filled/corrupt video files that refuse to play, inconsistent folder naming, ungrouped movie franchises, misplaced non-video archives (like `.cbz` comics/manga), and risk of accidentally deleting external subtitle or audio tracks during cleanup.
+2. **Media Hub Security**: Verifying that incoming folders and media drives stay free of disguised executables (such as double-extension `.mkv.exe` files), hidden scripts, or unwanted Windows startup persistence entries.
+
+**Local Guardian AI** solves both locally on `127.0.0.1` using a strict **Preview & 1-Click Approve** workflow — nothing is deleted, moved, or quarantined until you review and confirm it.
+
+---
+
+## Key Features
+
+### 1. Media Hub Maintenance & Playability Verification (`media_organizer.py`)
+- **Video Playability Verification**: Runs fast 16-byte null-header detection plus **`ffprobe`** video-stream verification to identify genuinely corrupt/unplayable files (safely skipping locked/in-use files so healthy media is never misflagged).
+- **Active Transfer Protection**: Queries local qBittorrent WebUI (if running) and automatically skips active/incomplete transfers.
+- **Strict Subtitle, Audio & Font Safeguards**: Hard-blocks deletion of subtitle files (`.srt`, `.ass`, `.ssa`, `.sub`, `.idx`, `.vtt`, `.sup`, `.mks`), external audio tracks (`.mka`, `.flac`, `.aac`, `.ac3`, `.dts`, `.opus`, etc.), and embedded fonts (`.ttf`, `.otf`), archiving them automatically if a parent junk folder is cleaned.
+- **Jellyfin-Ready Organization & Collections**:
+  - **Movies**: Organizes loose files and messy folders into `<Movie Title (Year)>` or `Collections\<Franchise> Collection` while keeping matching artwork (`.jpg`/`.png`) and `.trickplay` assets together.
+  - **TV & Anime**: Groups seasons into `<Series Name (Year)>\Season 01`, `Season 02`, `Specials`, and relocates misplaced `.cbz`/`.cbr`/`.epub` manga/comic archives into a dedicated reading folder.
+- **Junk Cleanup**: Detects abandoned `.part`/`.!qB` files, empty `.trickplay` directories, and stray `.nfo`/`.url`/`Read Me.txt` spam.
+- **1-Click Undo History**: Logs every approved move batch to `reports/media_history.json` so any organization batch can be rolled back with one click.
+
+### 2. Local Security & Malware Auditing (`security_scanner.py`)
+- **Microsoft Defender Integration**: Update signatures and run Quick or Full PC Defender scans directly from the dashboard via `MpCmdRun.exe`.
+- **Media Drive & Downloads Threat Hunter**: Flags executables/scripts (`.exe`, `.scr`, `.bat`, `.ps1`, `.vbs`, `.hta`, `.lnk`, etc.) hiding inside video libraries, double-extension disguises (`.mkv.exe`), high-entropy unsigned binaries, and obfuscated scripts.
+- **Persistence & Process Audit**: Inspects Windows Registry `Run`/`RunOnce` keys, non-Microsoft Scheduled Tasks launching scripts, and unsigned processes running from Temp, Downloads, or media drives.
+- **Safe Quarantine Vault**: Never modifies protected Windows system directories. Approved threats are moved into `quarantine/` with a `.quarantined` suffix (neutralized) and full **1-Click Restore** (including backed-up startup registry keys) or permanent delete.
+
+### 3. 100% Offline Local AI Engine (`ai_engine.py`)
+- Connects strictly to your local **Ollama** instance (`http://127.0.0.1:11434`) — zero cloud APIs or external data uploads.
+- Supports **Qwen 3 / Qwen 3.8 / Qwen 2.5** models (default: `huihui_ai/qwen3-abliterated:8b`) with fast non-thinking JSON mode (`think: false`) for structured file classification and plain-English security triage.
+- Includes a live **Model Switcher** dropdown in the dashboard header and an offline **Ask Local AI** chat tab.
+
+---
+
+## Requirements
+
+- **Windows 10 / 11**
+- **Python 3.10+** *(uses the Python standard library only — no `pip install` needed)*
+- **Ollama** installed locally with at least one model pulled (e.g., `ollama pull huihui_ai/qwen3-abliterated:8b` or `ollama pull qwen2.5:7b`)
+- **`ffprobe.exe`** *(included with Jellyfin Server or standalone FFmpeg)* for deep video playability verification
+- **Microsoft Defender** *(built into Windows)* for native AV scans
+
+---
+
+## Quick Start
+
+1. **Clone the repository**
+   ```powershell
+   git clone https://github.com/jonathonrutherford72-code/local-guardian-ai.git
+   cd local-guardian-ai
+   ```
+
+2. **Create your local config**
+   Copy `config.example.json` to `config.json` (or run `server.py` once to auto-create it) and point `media_libraries` and `security_scan_paths` to your local drives:
+   ```powershell
+   Copy-Item config.example.json config.json
+   ```
+
+3. **Pull a local Ollama model**
+   ```powershell
+   ollama pull huihui_ai/qwen3-abliterated:8b
+   ```
+
+4. **Launch the local dashboard**
+   Double-click `launch_dashboard.bat` or run:
+   ```powershell
+   python server.py
+   ```
+   Your browser will open `http://127.0.0.1:8765`.
+
+---
+
+## Project Structure
+
+```text
+├── ai_engine.py          # Local Ollama HTTP client (JSON triage, naming, offline chat)
+├── security_scanner.py   # Defender CLI integration, threat hunter, persistence audit, quarantine vault
+├── media_organizer.py    # Playability verification (ffprobe), subtitle safeguards, Jellyfin organizer, undo
+├── server.py             # Stdlib ThreadingHTTPServer REST API + background job runner (127.0.0.1:8765)
+├── static/
+│   └── index.html        # Dark-mode local web dashboard with live model switcher
+├── launch_dashboard.bat  # One-click Windows launcher (starts Ollama + dashboard)
+├── config.example.json   # Portable template config (copy to config.json; gitignored)
+├── .gitignore            # Keeps personal config.json, quarantine/, and reports/ out of Git
+└── LICENSE               # MIT License
+```
+
+---
+
+## Safety & Privacy Design
+
+- **Localhost-Only**: Binds strictly to `127.0.0.1:8765` and talks only to local Ollama (`127.0.0.1:11434`).
+- **Preview-First**: Media scans and security audits are read-only until you select items and click **Approve**.
+- **Reversible**: Quarantined files/startup entries can be restored from the Quarantine Vault, and media organization batches can be undone with 1 click.
+- **No Personal Data Tracked**: `config.json`, `quarantine/`, and `reports/` are excluded via `.gitignore`.

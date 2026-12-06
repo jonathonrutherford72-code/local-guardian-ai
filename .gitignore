@@ -1,0 +1,17 @@
+# Local user configuration (keep private; use config.example.json as template)
+config.json
+
+# Runtime state, quarantine vault, and scan/history reports
+quarantine/
+reports/
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+*.log
+.env
+.DS_Store
+Thumbs.db
