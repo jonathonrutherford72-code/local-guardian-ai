@@ -26,7 +26,10 @@ STATIC_DIR = BASE_DIR / "static"
 sys.path.insert(0, str(BASE_DIR))
 from ai_engine import LocalAIEngine
 from media_organizer import MediaOrganizer
+from realtime_shield import RealTimeShield
+from scan_file_cli import install_context_menu, is_context_menu_installed, uninstall_context_menu
 from security_scanner import SecurityScanner
+from threat_intel import ThreatIntelDB
 
 
 def load_config() -> Dict[str, Any]:
@@ -118,7 +121,9 @@ class JobManager:
 
 CONFIG = load_config()
 AI = LocalAIEngine(CONFIG)
-SECURITY = SecurityScanner(CONFIG, AI)
+INTEL = ThreatIntelDB(CONFIG)
+SECURITY = SecurityScanner(CONFIG, AI, threat_intel=INTEL)
+SHIELD = RealTimeShield(CONFIG, SECURITY)
 MEDIA = MediaOrganizer(CONFIG, AI)
 JOBS = JobManager()
 
@@ -184,11 +189,29 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 "app_name": CONFIG.get("app_name", "Local Guardian AI"),
                 "ai": AI.get_status(),
                 "defender": SECURITY.get_defender_status(),
+                "policies": INTEL.get_policy_summary(),
+                "shield": SHIELD.get_status(),
+                "context_menu_installed": is_context_menu_installed(),
                 "drives": get_drive_stats(CONFIG),
                 "media_libraries": CONFIG.get("media_libraries", {}),
                 "qbittorrent": {"online": qbit_on, "active_downloads": len(qbit_active)},
                 "quarantine_count": sum(1 for q in SECURITY.list_quarantine() if q.get("status") == "quarantined"),
                 "recent_reports": recent_reports,
+            })
+            return
+
+        if path == "/api/policies":
+            self._send_json({
+                "summary": INTEL.get_policy_summary(),
+                "behavioral_rules": INTEL.rules_data.get("behavioral_rules", []),
+                "custom": INTEL.list_custom_policies(),
+            })
+            return
+
+        if path == "/api/shield/alerts":
+            self._send_json({
+                "status": SHIELD.get_status(),
+                "alerts": SHIELD.list_alerts(),
             })
             return
 
@@ -259,14 +282,105 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send_json({"job_id": job_id})
             return
 
+        if path == "/api/policies/update":
+            force = bool(body.get("force", True))
+            job_id = JOBS.start_job(
+                "Threat Policy & Signature Update",
+                INTEL.update_all_policies,
+                force=force,
+            )
+            self._send_json({"job_id": job_id})
+            return
+
+        if path == "/api/policies/allowlist":
+            action = body.get("action", "add")
+            if action == "remove":
+                self._send_json(INTEL.remove_allowlist(str(body.get("value", ""))))
+            else:
+                self._send_json(
+                    INTEL.add_allowlist(
+                        str(body.get("value", "")),
+                        kind=str(body.get("kind", "path")),
+                        note=str(body.get("note", "User trusted")),
+                    )
+                )
+            return
+
+        if path == "/api/policies/blocklist":
+            action = body.get("action", "add")
+            if action == "remove":
+                self._send_json(INTEL.remove_blocklist(str(body.get("value", ""))))
+            else:
+                self._send_json(
+                    INTEL.add_blocklist(
+                        str(body.get("value", "")),
+                        kind=str(body.get("kind", "sha256")),
+                        note=str(body.get("note", "User blocked")),
+                    )
+                )
+            return
+
+        if path == "/api/shield/toggle":
+            enable = bool(body.get("enable", True))
+            status = SHIELD.start() if enable else SHIELD.stop()
+            self._send_json({"ok": True, "status": status})
+            return
+
+        if path == "/api/shield/alert-action":
+            alert_id = str(body.get("id", ""))
+            action = str(body.get("action", "dismiss"))
+            alerts = SHIELD.list_alerts()
+            target = next((a for a in alerts if a.get("id") == alert_id), None)
+            if not target:
+                self._send_json({"ok": False, "error": "Alert not found"}, 404)
+                return
+            if action == "quarantine":
+                res = SECURITY.quarantine_file(target.get("path", ""), reason=target.get("verdict", "Real-Time Shield alert"))
+                if res.get("ok"):
+                    SHIELD.dismiss_alert(alert_id, new_status="quarantined")
+                self._send_json(res)
+            elif action == "allowlist":
+                val = target.get("sha256") or target.get("path", "")
+                kind = "sha256" if target.get("sha256") else "path"
+                res = INTEL.add_allowlist(val, kind=kind, note=f"Trusted from Shield: {target.get('name')}")
+                SHIELD.dismiss_alert(alert_id, new_status="allowlisted")
+                self._send_json(res)
+            else:
+                self._send_json(SHIELD.dismiss_alert(alert_id, new_status="dismissed"))
+            return
+
+        if path == "/api/security/scan-file":
+            file_path = str(body.get("path", "")).strip().strip('"')
+            if not file_path:
+                self._send_json({"ok": False, "error": "Please enter a file path."}, 400)
+                return
+            job_id = JOBS.start_job(
+                f"Single-File Scan ({Path(file_path).name})",
+                SECURITY.scan_single_file,
+                file_path=file_path,
+                auto_update_policies=bool(body.get("auto_update_policies", True)),
+                use_ai=bool(body.get("use_ai", True)),
+                run_defender=True,
+            )
+            self._send_json({"job_id": job_id})
+            return
+
+        if path == "/api/system/context-menu":
+            enable = bool(body.get("enable", True))
+            res = install_context_menu() if enable else uninstall_context_menu()
+            self._send_json(res)
+            return
+
         if path == "/api/security/scan":
             mode = body.get("mode", "quick_ai")
             use_ai = bool(body.get("use_ai", True))
+            auto_update = bool(body.get("auto_update_policies", True))
             job_id = JOBS.start_job(
                 f"Security Scan ({mode})",
                 SECURITY.run_full_security_audit,
                 mode=mode,
                 use_ai=use_ai,
+                auto_update_policies=auto_update,
             )
             self._send_json({"job_id": job_id})
             return
@@ -335,8 +449,9 @@ def main() -> None:
     port = int(CONFIG.get("dashboard_port", 8765))
     open_browser = "--no-browser" not in sys.argv
 
-    # Ensure Ollama is awake in the background
+    # Ensure Ollama is awake & Real-Time Folder Shield is running
     threading.Thread(target=AI.ensure_ollama_running, daemon=True).start()
+    SHIELD.start()
 
     server = ThreadingHTTPServer((host, port), DashboardHandler)
     url = f"http://{host}:{port}"

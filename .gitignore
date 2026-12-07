@@ -1,9 +1,10 @@
 # Local user configuration (keep private; use config.example.json as template)
 config.json
 
-# Runtime state, quarantine vault, and scan/history reports
+# Runtime state, quarantine vault, threat DB, and scan/history reports
 quarantine/
 reports/
+threat_db/
 
 # Python artifacts
 __pycache__/

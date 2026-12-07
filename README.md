@@ -27,10 +27,17 @@ Running a self-hosted home media hub (such as **Jellyfin**, **Plex**, or **VLC**
 - **Junk Cleanup**: Detects abandoned `.part`/`.!qB` files, empty `.trickplay` directories, and stray `.nfo`/`.url`/`Read Me.txt` spam.
 - **1-Click Undo History**: Logs every approved move batch to `reports/media_history.json` so any organization batch can be rolled back with one click.
 
-### 2. Local Security & Malware Auditing (`security_scanner.py`)
-- **Microsoft Defender Integration**: Update signatures and run Quick or Full PC Defender scans directly from the dashboard via `MpCmdRun.exe`.
-- **Media Drive & Downloads Threat Hunter**: Flags executables/scripts (`.exe`, `.scr`, `.bat`, `.ps1`, `.vbs`, `.hta`, `.lnk`, etc.) hiding inside video libraries, double-extension disguises (`.mkv.exe`), high-entropy unsigned binaries, and obfuscated scripts.
-- **Persistence & Process Audit**: Inspects Windows Registry `Run`/`RunOnce` keys, non-Microsoft Scheduled Tasks launching scripts, and unsigned processes running from Temp, Downloads, or media drives.
+### 2. Local Guardian Shield & Auto-Updating Threat Policies (`threat_intel.py`, `security_scanner.py`, `realtime_shield.py`, `scan_file_cli.py`)
+- **Pre-Scan Threat Policy Auto-Updater**: Automatically refreshes a local SQLite Threat Intelligence Database (`threat_db/policies.sqlite`) before every scan from live open-source feeds:
+  - **50,000+ Malware SHA-256 hashes** (`romainmarcoux/malicious-hash`)
+  - **16,000+ High-Confidence Malicious & Botnet C2 IPs** (`IPsum Level 3+` & `Abuse.ch Feodo Tracker`)
+  - **2,000+ Active Online Malware Domains** (`Malware-Filter URLhaus Online`)
+  - **Behavioral Policy Rules** (`policies/detection_rules.json` — Encoded PowerShell, LOLBins, Defender tampering, ransomware shadow-copy deletion, credential dumping)
+  - **Custom Allowlist & Blocklist** management directly from the dashboard
+- **Real-Time Folder Shield (Alert & Hold)**: Continuously monitors Downloads, `%TEMP%`, and configured media libraries for newly dropped suspicious executables/scripts, firing Windows desktop notifications and holding alerts in the dashboard for 1-click Quarantine or Allowlist.
+- **File Explorer Right-Click Integration**: Adds `"Scan with Local Guardian AI"` (`HKCU` user-scope, no Admin required) so you can scan any file on demand with policy matching, Microsoft Defender, and local AI triage.
+- **Live Network C2 Connection Audit**: Checks active outbound TCP connections against the freshly updated malicious/botnet C2 IP blocklist.
+- **Microsoft Defender Integration**: Updates Defender signatures and triggers Quick, Full, or Single-File Defender scans via `MpCmdRun.exe`.
 - **Safe Quarantine Vault**: Never modifies protected Windows system directories. Approved threats are moved into `quarantine/` with a `.quarantined` suffix (neutralized) and full **1-Click Restore** (including backed-up startup registry keys) or permanent delete.
 
 ### 3. 100% Offline Local AI Engine (`ai_engine.py`)

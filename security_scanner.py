@@ -24,6 +24,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from threat_intel import ThreatIntelDB
+
 DANGEROUS_EXTS = {
     ".exe", ".scr", ".bat", ".cmd", ".vbs", ".vbe", ".js", ".jse",
     ".wsf", ".wsh", ".ps1", ".psm1", ".msi", ".com", ".pif", ".hta",
@@ -145,11 +147,13 @@ def _batch_authenticode_check(paths: List[str]) -> Dict[str, Dict[str, str]]:
 
 
 class SecurityScanner:
-    def __init__(self, config: Dict[str, Any], ai_engine: Any):
+    def __init__(self, config: Dict[str, Any], ai_engine: Any, threat_intel: Optional[ThreatIntelDB] = None):
         self.config = config
         self.ai = ai_engine
+        self.intel = threat_intel or ThreatIntelDB(config)
         self.mpcmdrun = Path(config.get("mpcmdrun_path", r"C:\Program Files\Windows Defender\MpCmdRun.exe"))
-        self.quarantine_dir = Path(config["quarantine_dir"])
+        raw_q = config.get("quarantine_dir", "quarantine")
+        self.quarantine_dir = Path(raw_q) if Path(raw_q).is_absolute() else (Path(__file__).resolve().parent / raw_q)
         self.quarantine_dir.mkdir(parents=True, exist_ok=True)
         self.manifest_path = self.quarantine_dir / "manifest.json"
         self.reg_backup_path = self.quarantine_dir / "registry_backups.json"
@@ -344,6 +348,8 @@ class SecurityScanner:
                     ext = fpath.suffix.lower()
                     if ext not in DANGEROUS_EXTS:
                         continue
+                    if self.intel.is_allowlisted(path=str(fpath), name=fname):
+                        continue
 
                     indicators: List[str] = []
                     base_risk = "Medium"
@@ -361,16 +367,30 @@ class SecurityScanner:
                     snippet = ""
                     if ext in SCRIPT_EXTS:
                         try:
-                            text = fpath.read_text(encoding="utf-8", errors="ignore")[:8192]
+                            text = fpath.read_text(encoding="utf-8", errors="ignore")[:16384]
                             snippet = text[:600]
-                            for pat, desc in SUSPICIOUS_SCRIPT_PATTERNS:
-                                if re.search(pat, text):
-                                    indicators.append(desc)
+                            for rule_hit in self.intel.match_behavioral_rules(text):
+                                indicators.append(f"[{rule_hit['id']}] {rule_hit['name']}")
+                                if rule_hit["severity"] == "Critical":
                                     base_risk = "Critical"
+                                elif rule_hit["severity"] == "High" and base_risk != "Critical":
+                                    base_risk = "High"
+                            for url_hit in self.intel.check_text_malicious_urls(text):
+                                indicators.append(f"URLhaus malicious host: {url_hit['host']}")
+                                base_risk = "Critical"
                         except Exception:
                             pass
 
-                    # In Downloads, only flag scripts with indicators, double-extensions, .scr/.hta/.vbs/.lnk, or executables for signature check
+                    # Check SHA-256 against MalwareBazaar & Custom Blocklist
+                    sha_val = _sha256_file(fpath)
+                    if self.intel.is_allowlisted(sha256=sha_val):
+                        continue
+                    hash_hit = self.intel.check_sha256(sha_val)
+                    if hash_hit:
+                        indicators.insert(0, f"KNOWN MALWARE SHA-256 ({hash_hit['source']}): {hash_hit['label']}")
+                        base_risk = "Critical"
+
+                    # In Downloads, skip harmless dll/jar with no indicators
                     if not is_media_drive and not indicators and ext in {".dll", ".jar"}:
                         continue
 
@@ -381,11 +401,13 @@ class SecurityScanner:
 
                     item = {
                         "id": f"file-{uuid.uuid4().hex[:8]}",
-                        "category": "Media Drive Threat" if is_media_drive else "Downloads Suspicious File",
+                        "category": "Known Malware Hash Match" if hash_hit else ("Media Drive Threat" if is_media_drive else "Downloads Suspicious File"),
                         "name": fname,
                         "path": str(fpath),
                         "extension": ext,
                         "size_bytes": size_bytes,
+                        "sha256": sha_val,
+                        "hash_match": hash_hit,
                         "indicators": indicators,
                         "snippet": snippet,
                         "base_risk": base_risk,
@@ -425,7 +447,8 @@ class SecurityScanner:
 
             # Add hash & entropy for flagged items
             p = Path(item["path"])
-            item["sha256"] = _sha256_file(p)
+            if not item.get("sha256"):
+                item["sha256"] = _sha256_file(p)
             item["entropy"] = _file_entropy(p)
             if item["entropy"] >= 7.5 and item["extension"] in {".exe", ".dll", ".scr"} and sig_status != "Valid":
                 item["indicators"].append(f"High entropy ({item['entropy']}) — possibly packed/obfuscated")
@@ -551,6 +574,10 @@ ConvertTo-Json -InputObject $results -Compress -Depth 4
                 for r in rows:
                     kind = r.get("kind", "")
                     cmd = r.get("command", "")
+                    rname = r.get("name", "")
+                    rexe = r.get("exe_path", "")
+                    if self.intel.is_allowlisted(path=rexe, name=rname):
+                        continue
                     sig = r.get("signature_status", "Unknown")
                     indicators = [f"Signature: {sig}"]
                     if re.search(r"(?i)(-enc|-w\s+hidden|mshta|wscript|downloadstring)", cmd):
@@ -610,22 +637,233 @@ ConvertTo-Json -InputObject $results -Compress -Depth 4
         return findings
 
     # ------------------------------------------------------------------
-    # Combined Scan + Local AI Triage
+    # Layer 4: Live Network C2 Connection Audit (Feodo Botnet Blocklist)
+    # ------------------------------------------------------------------
+    def scan_network_connections(self, log_cb: Optional[Callable[[str], None]] = None) -> List[Dict[str, Any]]:
+        findings: List[Dict[str, Any]] = []
+        if log_cb:
+            log_cb("Checking live active network connections against Botnet C2 IP blocklist...")
+        ps = (
+            "try { "
+            "$conns = Get-NetTCPConnection -State Established,SynSent -ErrorAction Stop | "
+            "Where-Object { $_.RemoteAddress -and $_.RemoteAddress -notin '127.0.0.1','::1','0.0.0.0','::' }; "
+            "$out = @(); $seen = @{}; "
+            "foreach ($c in $conns) { "
+            "  $key = \"$($c.RemoteAddress):$($c.OwningProcess)\"; if ($seen.ContainsKey($key)) { continue }; $seen[$key] = $true; "
+            "  $p = Get-Process -Id $c.OwningProcess -ErrorAction SilentlyContinue; "
+            "  $out += [PSCustomObject]@{ "
+            "    remote_ip = $c.RemoteAddress; remote_port = $c.RemotePort; "
+            "    pid = $c.OwningProcess; proc_name = if($p){$p.Name}else{'unknown'}; "
+            "    proc_path = if($p -and $p.Path){$p.Path}else{''} "
+            "  } "
+            "}; "
+            "ConvertTo-Json -InputObject $out -Compress -Depth 3 "
+            "} catch { Write-Output '[]' }"
+        )
+        out = _run_ps(ps, timeout=20)
+        if not out["stdout"]:
+            return findings
+        try:
+            rows = json.loads(out["stdout"])
+            if isinstance(rows, dict):
+                rows = [rows]
+            for r in rows:
+                rip = str(r.get("remote_ip", ""))
+                hit = self.intel.check_ip(rip)
+                if not hit:
+                    continue
+                proc_path = r.get("proc_path", "")
+                if proc_path and self.intel.is_allowlisted(path=proc_path):
+                    continue
+                findings.append({
+                    "id": f"net-{uuid.uuid4().hex[:8]}",
+                    "category": "Active Botnet C2 Connection",
+                    "name": f"{r.get('proc_name', 'unknown')} (PID {r.get('pid')}) -> {rip}:{r.get('remote_port')}",
+                    "path": proc_path or f"{rip}:{r.get('remote_port')}",
+                    "command": f"Remote C2: {rip}:{r.get('remote_port')}",
+                    "signature_status": "NetworkAlert",
+                    "signer": "",
+                    "indicators": [f"Active connection to known C2 IP {rip} ({hit['source']}: {hit['label']})"],
+                    "reason": f"Process communicating with known malicious botnet C2 server {rip}",
+                    "base_risk": "Critical",
+                    "default_action": "Quarantine" if proc_path else "Review Manually",
+                    "action_type": "quarantine_file" if proc_path else "review_only",
+                    "fallback_explanation": f"Active TCP connection detected to known botnet C2 IP {rip} listed in {hit['source']}.",
+                })
+        except Exception:
+            pass
+        return findings
+
+    # ------------------------------------------------------------------
+    # Single-File On-Demand Scanner (Explorer Right-Click & Dashboard)
+    # ------------------------------------------------------------------
+    def scan_single_file(
+        self,
+        file_path: str,
+        auto_update_policies: bool = True,
+        use_ai: bool = True,
+        run_defender: bool = True,
+        log_cb: Optional[Callable[[str], None]] = None,
+    ) -> Dict[str, Any]:
+        p = Path(file_path)
+        if not p.exists() or not p.is_file():
+            return {"ok": False, "error": f"File not found: {file_path}"}
+
+        policy_update = None
+        if auto_update_policies:
+            policy_update = self.intel.update_all_policies(force=False, max_age_minutes=30, log_cb=log_cb)
+
+        ext = p.suffix.lower()
+        stem_ext = Path(p.stem).suffix.lower()
+        sha_val = _sha256_file(p)
+        size_bytes = p.stat().st_size
+        entropy = _file_entropy(p)
+
+        if self.intel.is_allowlisted(path=str(p), sha256=sha_val, name=p.name):
+            return {
+                "ok": True,
+                "verdict_clean": True,
+                "risk_level": "Benign",
+                "verdict": "Trusted (User Allowlist)",
+                "explanation": "This file or its SHA-256 hash is on your Local Guardian Allowlist.",
+                "recommended_action": "Keep/Ignore",
+                "path": str(p),
+                "name": p.name,
+                "sha256": sha_val,
+                "size_bytes": size_bytes,
+                "indicators": ["Matched user allowlist"],
+                "policy_summary": self.intel.get_policy_summary(),
+            }
+
+        indicators: List[str] = []
+        base_risk = "Benign"
+
+        hash_hit = self.intel.check_sha256(sha_val)
+        if hash_hit:
+            indicators.append(f"KNOWN MALWARE SHA-256 ({hash_hit['source']}): {hash_hit['label']}")
+            base_risk = "Critical"
+
+        if ext in DANGEROUS_EXTS and stem_ext in MEDIA_FAKE_PRE_EXTS:
+            indicators.append(f"Double-extension disguise ({stem_ext}{ext})")
+            base_risk = "Critical"
+
+        snippet = ""
+        if ext in SCRIPT_EXTS or size_bytes < 512 * 1024:
+            try:
+                text = p.read_text(encoding="utf-8", errors="ignore")[:16384]
+                if ext in SCRIPT_EXTS:
+                    snippet = text[:600]
+                for rh in self.intel.match_behavioral_rules(text):
+                    indicators.append(f"[{rh['id']}] {rh['name']}")
+                    if rh["severity"] == "Critical":
+                        base_risk = "Critical"
+                    elif rh["severity"] == "High" and base_risk != "Critical":
+                        base_risk = "High"
+                    elif base_risk == "Benign":
+                        base_risk = "Medium"
+                for uh in self.intel.check_text_malicious_urls(text):
+                    indicators.append(f"URLhaus malicious host: {uh['host']}")
+                    base_risk = "Critical"
+            except Exception:
+                pass
+
+        sig_info = _batch_authenticode_check([str(p)]).get(str(p), {}) if ext in {".exe", ".msi", ".dll", ".scr", ".ps1"} else {}
+        sig_status = sig_info.get("status", "NotApplicable")
+        signer = sig_info.get("signer", "")
+
+        if sig_status in {"NotSigned", "HashMismatch", "UnknownError"} and ext in {".exe", ".msi", ".scr"}:
+            indicators.append(f"Digital signature: {sig_status}")
+            if base_risk == "Benign":
+                base_risk = "Medium"
+        if entropy >= 7.5 and ext in {".exe", ".dll", ".scr"} and sig_status != "Valid":
+            indicators.append(f"High entropy ({entropy}) — possibly packed/obfuscated")
+            if base_risk in ("Benign", "Medium"):
+                base_risk = "High"
+
+        defender_scan = None
+        if run_defender and self.mpcmdrun.exists():
+            if log_cb:
+                log_cb(f"Scanning {p.name} with Microsoft Defender engine...")
+            defender_scan = self.run_defender_scan("custom", target_path=str(p))
+            if defender_scan.get("threats_found"):
+                indicators.insert(0, "Microsoft Defender flagged this file as a THREAT")
+                base_risk = "Critical"
+
+        finding: Dict[str, Any] = {
+            "id": f"single-{uuid.uuid4().hex[:8]}",
+            "category": "Single-File Shield Scan",
+            "name": p.name,
+            "path": str(p),
+            "extension": ext,
+            "size_bytes": size_bytes,
+            "sha256": sha_val,
+            "entropy": entropy,
+            "signature_status": sig_status,
+            "signer": signer,
+            "indicators": indicators,
+            "snippet": snippet,
+            "reason": "; ".join(indicators) if indicators else "No malicious signatures or suspicious indicators found.",
+            "base_risk": base_risk,
+            "default_action": "Quarantine" if base_risk in ("Critical", "High") else ("Review Manually" if base_risk == "Medium" else "Keep/Ignore"),
+            "action_type": "quarantine_file",
+            "fallback_explanation": (
+                f"Flagged by Local Guardian Shield policies: {'; '.join(indicators)}"
+                if indicators
+                else "No malware hashes, behavioral policy triggers, or Defender threats were detected."
+            ),
+        }
+
+        ai_online = use_ai and self.ai.get_status().get("model_installed", False)
+        if indicators and ai_online:
+            if log_cb:
+                log_cb(f"Analyzing finding with local {self.ai.model}...")
+            finding.update(self.ai.analyze_security_finding(finding))
+        else:
+            finding.update({
+                "ai_analyzed": False,
+                "risk_level": base_risk,
+                "verdict": "Clean — No Threats Found" if not indicators else finding["reason"][:110],
+                "explanation": finding["fallback_explanation"],
+                "recommended_action": finding["default_action"],
+            })
+
+        return {
+            "ok": True,
+            "verdict_clean": finding["risk_level"] in ("Benign", "Low") and not indicators,
+            "finding": finding,
+            "defender_scan": defender_scan,
+            "policy_update": policy_update,
+            "policy_summary": self.intel.get_policy_summary(),
+        }
+
+    # ------------------------------------------------------------------
+    # Combined Scan + Auto Policy Update + Local AI Triage
     # ------------------------------------------------------------------
     def run_full_security_audit(
         self,
         mode: str = "quick_ai",
         use_ai: bool = True,
+        auto_update_policies: bool = True,
         log_cb: Optional[Callable[[str], None]] = None,
     ) -> Dict[str, Any]:
         """
         mode:
-          - 'media_downloads': Media drives & Downloads threat hunt + persistence + AI triage
-          - 'quick_ai': Windows Defender Quick Scan + Media/Downloads + Persistence + AI triage
-          - 'full_defender': Windows Defender Full PC Scan + Media/Downloads + Persistence + AI triage
+          - 'media_downloads': Auto-update policies + Media/Downloads + Startup + Network C2 + AI triage
+          - 'quick_ai': Auto-update policies + Defender Quick Scan + Media/Downloads + Startup + Network C2 + AI triage
+          - 'full_defender': Auto-update policies + Defender Full PC Scan + Media/Downloads + Startup + Network C2 + AI triage
         """
         started = _now_iso()
+        policy_update = None
         defender_result = None
+
+        if auto_update_policies:
+            if log_cb:
+                log_cb("Auto-updating Local Guardian threat intelligence policies before scan...")
+            policy_update = self.intel.update_all_policies(force=False, max_age_minutes=30, log_cb=log_cb)
+            if mode in ("quick_ai", "full_defender") and self.mpcmdrun.exists():
+                if log_cb:
+                    log_cb("Refreshing Microsoft Defender signatures...")
+                self.update_defender_definitions()
 
         if mode in ("quick_ai", "full_defender"):
             if log_cb:
@@ -639,6 +877,7 @@ ConvertTo-Json -InputObject $results -Compress -Depth 4
         findings.extend(self.get_defender_threats())
         findings.extend(self.scan_media_and_downloads(log_cb=log_cb))
         findings.extend(self.scan_persistence_and_processes(log_cb=log_cb))
+        findings.extend(self.scan_network_connections(log_cb=log_cb))
 
         # AI Triage via Local Qwen 2.5 7B (cap at 25 findings per run for responsiveness)
         ai_online = use_ai and self.ai.get_status().get("model_installed", False)
@@ -676,6 +915,8 @@ ConvertTo-Json -InputObject $results -Compress -Depth 4
             "started_at": started,
             "finished_at": _now_iso(),
             "ai_used": ai_online,
+            "auto_updated_policies": auto_update_policies,
+            "policy_summary": self.intel.get_policy_summary(),
             "defender_status": self.get_defender_status(),
             "defender_scan": defender_result,
             "summary": {
@@ -687,7 +928,10 @@ ConvertTo-Json -InputObject $results -Compress -Depth 4
             },
             "findings": findings,
         }
-        report_file = Path(self.config["reports_dir"]) / f"{report['id']}.json"
+        raw_r = self.config.get("reports_dir", "reports")
+        rep_dir = Path(raw_r) if Path(raw_r).is_absolute() else (Path(__file__).resolve().parent / raw_r)
+        rep_dir.mkdir(parents=True, exist_ok=True)
+        report_file = rep_dir / f"{report['id']}.json"
         self._save_json(report_file, report)
         return report
 

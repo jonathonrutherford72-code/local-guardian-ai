@@ -307,6 +307,7 @@
     <div class="pills">
       <div class="pill" id="aiPill"><span class="dot warn"></span>Local AI: Checking...</div>
       <select id="modelSelect" onchange="switchModel()" style="background:var(--panel-2);color:var(--text);border:1px solid var(--border);border-radius:999px;padding:6px 12px;font-size:12px;font-weight:600;cursor:pointer;" title="Switch active local Ollama model"></select>
+      <div class="pill" id="shieldPill"><span class="dot ok"></span>Shield: Checking...</div>
       <div class="pill" id="defPill"><span class="dot warn"></span>Defender: Checking...</div>
       <div class="pill" id="qbitPill"><span class="dot ok"></span>qBittorrent: Checking...</div>
       <button class="btn" onclick="refreshStatus()">Refresh</button>
@@ -318,6 +319,7 @@
 
     <div class="tabs">
       <button class="tab-btn active" data-tab="security">Security &amp; Malware Guardian</button>
+      <button class="tab-btn" data-tab="shield">Guardian Shield &amp; Policies</button>
       <button class="tab-btn" data-tab="media">Media Library Organizer</button>
       <button class="tab-btn" data-tab="quarantine">Quarantine &amp; Undo History</button>
       <button class="tab-btn" data-tab="chat">Ask Local AI</button>
@@ -334,12 +336,13 @@
           Nothing is ever quarantined or removed until you check and approve it.
         </p>
         <div class="btn-row">
-          <button class="btn primary" id="btnSecQuick" onclick="startSecurityScan('quick_ai')">Quick Defender + AI Security Scan</button>
-          <button class="btn" id="btnSecMedia" onclick="startSecurityScan('media_downloads')">Fast Hunt: Media Drives, Downloads &amp; Startup</button>
-          <button class="btn" id="btnSecFull" onclick="startSecurityScan('full_defender')">Full PC Defender + AI Scan</button>
-          <button class="btn" onclick="updateDefender()">Update Defender Definitions</button>
+          <button class="btn primary" id="btnSecQuick" onclick="startSecurityScan('quick_ai')">Quick Defender + Shield Scan</button>
+          <button class="btn" id="btnSecMedia" onclick="startSecurityScan('media_downloads')">Fast Hunt: Media, Downloads, Startup &amp; C2 Network</button>
+          <button class="btn" id="btnSecFull" onclick="startSecurityScan('full_defender')">Full PC Defender + Shield Scan</button>
+          <button class="btn" onclick="updatePoliciesNow('secLog')">Update Threat Policies Now</button>
         </div>
         <div class="toggle-row">
+          <label><input type="checkbox" id="secAutoPolicy" checked /> Auto-update threat policies before starting scan (Malware SHA-256, IPsum/Feodo C2 IPs, URLhaus Hosts, Defender)</label>
           <label><input type="checkbox" id="secUseAi" checked /> Analyze findings with active Local AI model</label>
         </div>
         <div class="log-box" id="secLog"></div>
@@ -357,6 +360,73 @@
         <div class="stats-strip" id="secStats"></div>
         <div class="log-box" id="secApplyLog" style="margin-bottom:12px;"></div>
         <div id="secTableWrap"></div>
+      </div>
+    </section>
+
+    <!-- TAB 1B: GUARDIAN SHIELD & POLICIES -->
+    <section id="tab-shield" class="tab-panel">
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+          <div>
+            <h2>Real-Time Folder Shield (Alert &amp; Hold)</h2>
+            <p class="desc" style="margin-bottom:0;">
+              Watches Downloads, Temp, and your Media libraries continuously for newly dropped executables, scripts, double-extension traps, and MalwareBazaar SHA-256 matches. Alerts via Windows Notification &amp; holds items for your 1-click Quarantine or Allowlist approval.
+            </p>
+          </div>
+          <div class="btn-row">
+            <button class="btn primary" id="btnShieldToggle" onclick="toggleShield()">Toggle Shield</button>
+            <button class="btn" id="btnCtxMenu" onclick="toggleContextMenu()">File Explorer Right-Click Menu</button>
+          </div>
+        </div>
+        <div class="stats-strip" id="shieldStats" style="margin-top:14px;"></div>
+        <h3 style="font-size:14px;margin:14px 0 8px;">Live Real-Time Shield Alerts</h3>
+        <div id="shieldAlertsWrap"></div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+          <div>
+            <h2>Threat Intelligence Policy Database</h2>
+            <p class="desc" style="margin-bottom:0;">
+              Automatically updates before scans from <b>Malicious-Hash</b> (50k+ SHA-256 malware hashes), <b>IPsum &amp; Feodo Tracker</b> (16k+ active malicious/botnet C2 IPs), <b>URLhaus Filter</b> (active malware domains), and local behavioral detection rules (<code>policies/detection_rules.json</code>).
+            </p>
+          </div>
+          <button class="btn primary" onclick="updatePoliciesNow('policyLog')">Update All Policies Now</button>
+        </div>
+        <div class="stats-strip" id="policyStats" style="margin-top:14px;"></div>
+        <div class="log-box" id="policyLog"></div>
+      </div>
+
+      <div class="card">
+        <h2>Scan a Single File On-Demand</h2>
+        <p class="desc">Paste any file path (or right-click any file in Windows File Explorer &rarr; <b>Scan with Local Guardian AI</b>).</p>
+        <div class="chat-input-row">
+          <input type="text" id="singleFilePath" placeholder="e.g. C:\Users\...\Downloads\setup.exe" />
+          <button class="btn primary" id="btnScanSingle" onclick="scanSingleFile()">Scan File</button>
+        </div>
+        <div class="log-box" id="singleFileLog"></div>
+        <div id="singleFileResult" style="margin-top:12px;"></div>
+      </div>
+
+      <div class="card">
+        <h2>Custom Allowlist &amp; Blocklist Policies</h2>
+        <p class="desc">Allowlist trusted apps (so they aren't flagged again) or add custom SHA-256 hashes / C2 IPs to always block.</p>
+        <div class="btn-row" style="margin-bottom:12px;">
+          <select id="polTarget" style="background:#090e1d;color:var(--text);border:1px solid var(--border);padding:8px 10px;border-radius:8px;">
+            <option value="allowlist">Allowlist (Trust)</option>
+            <option value="blocklist">Blocklist (Always Flag)</option>
+          </select>
+          <select id="polKind" style="background:#090e1d;color:var(--text);border:1px solid var(--border);padding:8px 10px;border-radius:8px;">
+            <option value="path">File/Folder Path</option>
+            <option value="name">App/Startup Name</option>
+            <option value="sha256">SHA-256 Hash</option>
+            <option value="ip">IP Address</option>
+          </select>
+          <input type="text" id="polValue" placeholder="Path, name, SHA-256, or IP..." style="flex:1;min-width:220px;background:#090e1d;color:var(--text);border:1px solid var(--border);padding:8px 12px;border-radius:8px;" />
+          <input type="text" id="polNote" placeholder="Note (optional)" style="width:180px;background:#090e1d;color:var(--text);border:1px solid var(--border);padding:8px 12px;border-radius:8px;" />
+          <button class="btn primary" onclick="addCustomPolicy()">Add Policy</button>
+        </div>
+        <div id="customPoliciesWrap"></div>
       </div>
     </section>
 
@@ -444,6 +514,7 @@
         btn.classList.add('active');
         document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
         if (btn.dataset.tab === 'quarantine') loadQuarantineAndHistory();
+        if (btn.dataset.tab === 'shield') loadShieldAndPolicies();
       });
     });
 
@@ -501,6 +572,16 @@
           defPill.innerHTML = `<span class="dot warn"></span>Defender CLI Ready`;
         } else {
           defPill.innerHTML = `<span class="dot bad"></span>Defender Unavailable`;
+        }
+
+        const sp = document.getElementById('shieldPill');
+        window._shieldRunning = !!(s.shield && s.shield.running);
+        window._ctxMenuInstalled = !!s.context_menu_installed;
+        if (window._shieldRunning) {
+          const oa = s.shield.open_alerts || 0;
+          sp.innerHTML = `<span class="dot ${oa ? 'bad' : 'ok'}"></span>Shield: Active${oa ? ' (' + oa + ' alert)' : ''}`;
+        } else {
+          sp.innerHTML = `<span class="dot warn"></span>Shield: Paused`;
         }
 
         const qbitPill = document.getElementById('qbitPill');
@@ -585,8 +666,9 @@
     async function startSecurityScan(mode) {
       const logEl = document.getElementById('secLog');
       const useAi = document.getElementById('secUseAi').checked;
+      const autoPolicy = document.getElementById('secAutoPolicy').checked;
       ['btnSecQuick','btnSecMedia','btnSecFull'].forEach(id => document.getElementById(id).disabled = true);
-      const res = await api('/api/security/scan', 'POST', { mode, use_ai: useAi });
+      const res = await api('/api/security/scan', 'POST', { mode, use_ai: useAi, auto_update_policies: autoPolicy });
       pollJob(res.job_id, logEl, j => {
         ['btnSecQuick','btnSecMedia','btnSecFull'].forEach(id => document.getElementById(id).disabled = false);
         if (j.status === 'done' && j.result) {
@@ -596,6 +678,186 @@
           showToast('Scan error: ' + (j.error || 'Unknown error'));
         }
         refreshStatus();
+      });
+    }
+
+    async function updatePoliciesNow(logId) {
+      const logEl = document.getElementById(logId || 'policyLog');
+      const res = await api('/api/policies/update', 'POST', { force: true });
+      showToast('Updating threat intelligence feeds...');
+      pollJob(res.job_id, logEl, j => {
+        if (j.status === 'done' && j.result) {
+          const sm = j.result.summary || {};
+          showToast(`Policies updated: ${sm.total_indicators || 0} threat indicators ready.`);
+        } else {
+          showToast('Policy update finished (check log).');
+        }
+        refreshStatus();
+        loadShieldAndPolicies();
+      });
+    }
+
+    async function trustFinding(idx) {
+      const f = currentSecFindings[idx];
+      if (!f) return;
+      const val = f.sha256 || f.exe_path || f.name || f.path;
+      const kind = f.sha256 ? 'sha256' : (f.exe_path ? 'path' : 'name');
+      const res = await api('/api/policies/allowlist', 'POST', { action: 'add', value: val, kind, note: 'Trusted from scan: ' + f.name });
+      if (res.ok) {
+        showToast('Added "' + f.name + '" to Allowlist — it will not be flagged in future scans.');
+        loadShieldAndPolicies();
+      }
+    }
+
+    async function loadShieldAndPolicies() {
+      try {
+        const [st, pol, sh] = await Promise.all([api('/api/status'), api('/api/policies'), api('/api/shield/alerts')]);
+        const s = sh.status || {};
+        document.getElementById('btnShieldToggle').textContent = s.running ? 'Pause Real-Time Shield' : 'Start Real-Time Shield';
+        document.getElementById('btnCtxMenu').textContent = st.context_menu_installed ? 'Remove Explorer Right-Click Menu' : 'Install Explorer Right-Click Menu';
+        document.getElementById('shieldStats').innerHTML = `
+          <div class="stat-box"><div class="num" style="color:${s.running ? 'var(--ok)' : 'var(--warn)'}">${s.running ? 'ACTIVE' : 'PAUSED'}</div><div class="lbl">Real-Time Mode</div></div>
+          <div class="stat-box"><div class="num">${s.files_inspected || 0}</div><div class="lbl">New Files Inspected</div></div>
+          <div class="stat-box"><div class="num" style="color:${(s.open_alerts||0)?'var(--danger)':'var(--ok)'}">${s.open_alerts || 0}</div><div class="lbl">Open Alerts</div></div>
+          <div class="stat-box"><div class="num">${(s.watched_paths || []).length}</div><div class="lbl">Watched Roots</div></div>
+        `;
+        const alerts = sh.alerts || [];
+        const aw = document.getElementById('shieldAlertsWrap');
+        if (!alerts.length) {
+          aw.innerHTML = `<div class="empty-state">No real-time alerts yet. Watching: ${esc((s.watched_paths || []).join(' | '))}</div>`;
+        } else {
+          aw.innerHTML = `
+            <table>
+              <thead><tr><th>Risk</th><th>Detected File</th><th>Reason &amp; AI Verdict</th><th>Actions</th></tr></thead>
+              <tbody>
+                ${alerts.map(a => `
+                  <tr style="${a.status !== 'open' ? 'opacity:0.45' : ''}">
+                    <td><span class="badge ${esc(a.risk_level)}">${esc(a.risk_level)}</span><div class="ai-note">${esc(a.status)}</div></td>
+                    <td><b>${esc(a.name)}</b><div class="path-cell">${esc(a.path)}</div><div class="ai-note">${esc(a.detected_at)}</div></td>
+                    <td><b>${esc(a.verdict)}</b><div class="ai-note">${esc(a.explanation)}</div></td>
+                    <td>
+                      ${a.status === 'open' ? `
+                        <div class="btn-row">
+                          <button class="btn danger" onclick="shieldAlertAction('${esc(a.id)}','quarantine')">Quarantine</button>
+                          <button class="btn success" onclick="shieldAlertAction('${esc(a.id)}','allowlist')">Trust</button>
+                          <button class="btn" onclick="shieldAlertAction('${esc(a.id)}','dismiss')">Dismiss</button>
+                        </div>
+                      ` : `<span class="ai-note">Handled</span>`}
+                    </td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          `;
+        }
+
+        const ps = pol.summary || {};
+        document.getElementById('policyStats').innerHTML = `
+          <div class="stat-box"><div class="num" style="color:var(--accent)">${(ps.sha256_count || 0).toLocaleString()}</div><div class="lbl">Malware SHA-256 Hashes</div></div>
+          <div class="stat-box"><div class="num" style="color:var(--danger)">${(ps.ip_count || 0).toLocaleString()}</div><div class="lbl">Malicious / C2 IPs</div></div>
+          <div class="stat-box"><div class="num" style="color:var(--warn)">${(ps.host_count || 0).toLocaleString()}</div><div class="lbl">URLhaus Malware Hosts</div></div>
+          <div class="stat-box"><div class="num">${ps.behavioral_rules_count || 0}</div><div class="lbl">Behavioral Policy Rules</div></div>
+          <div class="stat-box"><div class="num" style="font-size:14px;">${esc(ps.last_updated || 'Never')}</div><div class="lbl">Last Policy Update</div></div>
+        `;
+
+        const allow = (pol.custom && pol.custom.allowlist) || [];
+        const block = (pol.custom && pol.custom.blocklist) || [];
+        const cw = document.getElementById('customPoliciesWrap');
+        if (!allow.length && !block.length) {
+          cw.innerHTML = `<div class="empty-state">No custom Allowlist or Blocklist rules added yet.</div>`;
+        } else {
+          cw.innerHTML = `
+            <table>
+              <thead><tr><th>List</th><th>Type</th><th>Value</th><th>Note</th><th>Remove</th></tr></thead>
+              <tbody>
+                ${allow.map(x => `<tr><td><span class="badge Low">ALLOW</span></td><td>${esc(x.kind)}</td><td class="path-cell">${esc(x.value)}</td><td>${esc(x.note)}</td><td><button class="btn" onclick="removeCustomPolicy('allowlist','${esc(x.value).replace(/\\\\/g,'\\\\\\\\')}')">Remove</button></td></tr>`).join('')}
+                ${block.map(x => `<tr><td><span class="badge Critical">BLOCK</span></td><td>${esc(x.kind)}</td><td class="path-cell">${esc(x.value)}</td><td>${esc(x.note)}</td><td><button class="btn" onclick="removeCustomPolicy('blocklist','${esc(x.value).replace(/\\\\/g,'\\\\\\\\')}')">Remove</button></td></tr>`).join('')}
+              </tbody>
+            </table>
+          `;
+        }
+      } catch (e) {
+        showToast('Failed to load shield/policies: ' + e.message);
+      }
+    }
+
+    async function toggleShield() {
+      const res = await api('/api/shield/toggle', 'POST', { enable: !window._shieldRunning });
+      if (res.ok) {
+        showToast(res.status.running ? 'Real-Time Folder Shield started!' : 'Real-Time Folder Shield paused.');
+        refreshStatus();
+        loadShieldAndPolicies();
+      }
+    }
+
+    async function toggleContextMenu() {
+      const res = await api('/api/system/context-menu', 'POST', { enable: !window._ctxMenuInstalled });
+      if (res.ok) {
+        showToast(res.installed ? 'Added "Scan with Local Guardian AI" to File Explorer right-click menu!' : 'Removed File Explorer right-click menu.');
+        refreshStatus();
+        loadShieldAndPolicies();
+      } else {
+        showToast('Context menu error: ' + (res.error || 'Failed'));
+      }
+    }
+
+    async function shieldAlertAction(id, action) {
+      const res = await api('/api/shield/alert-action', 'POST', { id, action });
+      showToast(res.ok ? ('Alert ' + action + ' complete.') : ('Error: ' + res.error));
+      loadShieldAndPolicies();
+      refreshStatus();
+    }
+
+    async function addCustomPolicy() {
+      const target = document.getElementById('polTarget').value;
+      const kind = document.getElementById('polKind').value;
+      const value = document.getElementById('polValue').value.trim();
+      const note = document.getElementById('polNote').value.trim();
+      if (!value) { showToast('Enter a value first.'); return; }
+      const res = await api('/api/policies/' + target, 'POST', { action: 'add', kind, value, note });
+      if (res.ok) {
+        document.getElementById('polValue').value = '';
+        document.getElementById('polNote').value = '';
+        showToast('Added custom ' + target + ' entry.');
+        loadShieldAndPolicies();
+      }
+    }
+
+    async function removeCustomPolicy(target, value) {
+      await api('/api/policies/' + target, 'POST', { action: 'remove', value });
+      showToast('Removed policy entry.');
+      loadShieldAndPolicies();
+    }
+
+    async function scanSingleFile() {
+      const path = document.getElementById('singleFilePath').value.trim();
+      if (!path) { showToast('Enter a file path to scan.'); return; }
+      const logEl = document.getElementById('singleFileLog');
+      const resWrap = document.getElementById('singleFileResult');
+      resWrap.innerHTML = '';
+      document.getElementById('btnScanSingle').disabled = true;
+      const job = await api('/api/security/scan-file', 'POST', { path, auto_update_policies: true, use_ai: true });
+      if (!job.job_id) {
+        document.getElementById('btnScanSingle').disabled = false;
+        showToast(job.error || 'Scan failed');
+        return;
+      }
+      pollJob(job.job_id, logEl, j => {
+        document.getElementById('btnScanSingle').disabled = false;
+        if (j.status === 'done' && j.result && j.result.ok) {
+          const f = j.result.finding || j.result;
+          resWrap.innerHTML = `
+            <div style="background:var(--panel-2);border:1px solid var(--border);border-radius:10px;padding:14px;">
+              <span class="badge ${esc(f.risk_level || 'Benign')}">${esc(f.risk_level || 'Benign')}</span>
+              <b style="margin-left:8px;">${esc(f.verdict || '')}</b>
+              <div class="ai-note">${esc(f.explanation || '')}</div>
+              <div class="path-cell" style="margin-top:6px;">SHA-256: ${esc(f.sha256 || '')}</div>
+            </div>
+          `;
+        } else {
+          resWrap.innerHTML = `<div class="empty-state">${esc((j.result && j.result.error) || j.error || 'Scan failed')}</div>`;
+        }
+        loadShieldAndPolicies();
       });
     }
 
@@ -639,6 +901,7 @@
                 <td>
                   <div><b>${esc(f.verdict)}</b> &mdash; <span style="color:var(--accent)">${esc(f.recommended_action)}</span></div>
                   <div class="ai-note">${esc(f.explanation)}</div>
+                  <div style="margin-top:6px;"><button class="btn" style="padding:3px 9px;font-size:11px;" onclick="trustFinding(${idx})">Trust / Allowlist</button></div>
                 </td>
               </tr>
             `).join('')}

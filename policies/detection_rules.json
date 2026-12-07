@@ -1,0 +1,90 @@
+{
+  "policy_version": "2026.12.07.1",
+  "description": "Local Guardian Shield behavioral detection policies (lightweight local rule set)",
+  "dangerous_extensions": [
+    ".exe", ".scr", ".bat", ".cmd", ".vbs", ".vbe", ".js", ".jse",
+    ".wsf", ".wsh", ".ps1", ".psm1", ".msi", ".com", ".pif", ".hta",
+    ".lnk", ".reg", ".dll", ".cpl", ".jar"
+  ],
+  "double_extension_decoys": [
+    ".mkv", ".mp4", ".avi", ".m4v", ".mov", ".wmv", ".srt", ".ass",
+    ".sub", ".jpg", ".jpeg", ".png", ".pdf", ".txt", ".mp3", ".flac",
+    ".doc", ".docx", ".zip", ".rar"
+  ],
+  "watched_extensions_realtime": [
+    ".exe", ".scr", ".bat", ".cmd", ".vbs", ".vbe", ".js", ".jse",
+    ".wsf", ".wsh", ".ps1", ".msi", ".com", ".pif", ".hta", ".lnk", ".reg", ".jar"
+  ],
+  "behavioral_rules": [
+    {
+      "id": "LG-001",
+      "name": "Encoded PowerShell Payload",
+      "severity": "Critical",
+      "pattern": "(?i)-enc(odedcommand)?\\s+[A-Za-z0-9+/=]{20,}",
+      "description": "Uses base64-encoded PowerShell command to hide malicious instructions."
+    },
+    {
+      "id": "LG-002",
+      "name": "Dynamic Code Execution (IEX)",
+      "severity": "High",
+      "pattern": "(?i)\\b(iex|invoke-expression)\\b",
+      "description": "Dynamically evaluates strings as executable PowerShell code."
+    },
+    {
+      "id": "LG-003",
+      "name": "Remote Payload Downloader",
+      "severity": "High",
+      "pattern": "(?i)(downloadstring|downloadfile|invoke-webrequest|curl\\.exe|bitsadmin\\s+/transfer|certutil\\s+-urlcache)",
+      "description": "Downloads remote payloads from the internet via script or LOLBin."
+    },
+    {
+      "id": "LG-004",
+      "name": "Script Host or LOLBin Abuse",
+      "severity": "High",
+      "pattern": "(?i)(wscript\\.shell|shell\\.application|mshta\\s+http|regsvr32\\s+/s\\s+/n\\s+/u|rundll32\\s+javascript:)",
+      "description": "Invokes Windows script hosts or living-off-the-land binaries commonly used by droppers."
+    },
+    {
+      "id": "LG-005",
+      "name": "Hidden or Policy-Bypass Execution",
+      "severity": "High",
+      "pattern": "(?i)(-windowstyle\\s+hidden|-w\\s+hidden|-ep\\s+bypass|executionpolicy\\s+bypass)",
+      "description": "Attempts to execute silently in the background while bypassing PowerShell execution policy."
+    },
+    {
+      "id": "LG-006",
+      "name": "Defender Tampering or Exclusion Abuse",
+      "severity": "Critical",
+      "pattern": "(?i)(add-mppreference\\s+.*-exclusion|set-mppreference\\s+.*-disablerealtimemonitoring|disablerealtimemonitoring)",
+      "description": "Attempts to disable Microsoft Defender or whitelist malware folders."
+    },
+    {
+      "id": "LG-007",
+      "name": "Ransomware Shadow Copy Deletion",
+      "severity": "Critical",
+      "pattern": "(?i)(vssadmin(\\.exe)?\\s+delete\\s+shadows|wbadmin\\s+delete\\s+catalog|bcdedit\\s+/set\\s+\\{default\\}\\s+recoveryenabled\\s+no|wmic\\s+shadowcopy\\s+delete)",
+      "description": "Destroys Windows shadow copies or recovery options — classic ransomware behavior."
+    },
+    {
+      "id": "LG-008",
+      "name": "Credential Dumping Indicator",
+      "severity": "Critical",
+      "pattern": "(?i)(mimikatz|sekurlsa|lsass\\.dmp|comsvcs\\.dll[,\\s]+minidump|procdump.*lsass)",
+      "description": "Attempts to dump Windows credentials from LSASS memory."
+    },
+    {
+      "id": "LG-009",
+      "name": "Startup Persistence Modification",
+      "severity": "Medium",
+      "pattern": "(?i)(currentversion\\\\run|schtasks\\s+/create|new-scheduledtask)",
+      "description": "Modifies Windows startup registry keys or creates a scheduled task for persistence."
+    },
+    {
+      "id": "LG-010",
+      "name": "Base64 Obfuscated Payload",
+      "severity": "Medium",
+      "pattern": "(?i)(frombase64string|\\[convert\\]::frombase64)",
+      "description": "Decodes hidden Base64 payloads at runtime."
+    }
+  ]
+}
