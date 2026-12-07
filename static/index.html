@@ -60,22 +60,102 @@
     }
     .brand h1 { margin: 0; font-size: 18px; letter-spacing: 0.2px; }
     .brand p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
-    .pills { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-    .pill {
+    .pills { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .pill-drop { position: relative; display: inline-block; }
+    .pill-btn {
       padding: 6px 12px;
       border-radius: 999px;
       font-size: 12px;
       font-weight: 600;
+      color: var(--text);
       background: var(--panel-2);
       border: 1px solid var(--border);
-      display: flex;
+      display: inline-flex;
       align-items: center;
       gap: 7px;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
     }
-    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .pill-btn:hover { border-color: var(--accent); background: #222e4f; }
+    .pill-btn .caret { font-size: 10px; color: var(--muted); margin-left: 2px; }
+    .drop-menu {
+      position: absolute;
+      top: calc(100% + 6px);
+      right: 0;
+      min-width: 245px;
+      background: #12192d;
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+      padding: 6px;
+      z-index: 60;
+      display: none;
+    }
+    .pill-drop.open .drop-menu { display: block; }
+    .drop-header {
+      padding: 6px 10px;
+      font-size: 11px;
+      color: var(--muted);
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 4px;
+    }
+    .drop-item {
+      width: 100%;
+      background: transparent;
+      border: none;
+      color: var(--text);
+      text-align: left;
+      padding: 8px 10px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .drop-item:hover { background: #1e2a4a; }
+    .drop-item.active { background: rgba(79, 140, 255, 0.18); color: #fff; font-weight: 600; }
+    .drop-item .left { display: inline-flex; align-items: center; gap: 7px; overflow: hidden; text-overflow: ellipsis; }
+    .drop-sep { height: 1px; background: var(--border); margin: 5px 4px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
     .dot.ok { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
     .dot.warn { background: var(--warn); }
     .dot.bad { background: var(--danger); }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 8, 18, 0.72);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: 100%;
+      max-width: 480px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px 22px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65);
+    }
+    .modal h3 { margin: 0 0 6px; font-size: 16px; }
+    .modal .field { margin-bottom: 11px; }
+    .modal label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    .modal input, .modal select {
+      width: 100%;
+      background: #090e1d;
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 9px 11px;
+      border-radius: 8px;
+      font-size: 13px;
+    }
 
     .container { max-width: 1280px; margin: 0 auto; padding: 22px 24px 60px; }
 
@@ -305,12 +385,41 @@
       </div>
     </div>
     <div class="pills">
-      <div class="pill" id="aiPill"><span class="dot warn"></span>Local AI: Checking...</div>
-      <select id="modelSelect" onchange="switchModel()" style="background:var(--panel-2);color:var(--text);border:1px solid var(--border);border-radius:999px;padding:6px 12px;font-size:12px;font-weight:600;cursor:pointer;" title="Switch active local Ollama model"></select>
-      <div class="pill" id="shieldPill"><span class="dot ok"></span>Shield: Checking...</div>
-      <div class="pill" id="ampPill"><span class="dot warn"></span>Ampchor: Checking...</div>
-      <div class="pill" id="defPill"><span class="dot warn"></span>Defender: Checking...</div>
-      <div class="pill" id="qbitPill"><span class="dot ok"></span>qBittorrent: Checking...</div>
+      <div class="pill-drop" id="drop-ai">
+        <button class="pill-btn" id="aiPillBtn" onclick="toggleDrop('drop-ai', event)">
+          <span class="dot warn"></span><span>AI: Checking...</span><span class="caret">&#9662;</span>
+        </button>
+        <div class="drop-menu" id="aiMenu"></div>
+      </div>
+
+      <div class="pill-drop" id="drop-service">
+        <button class="pill-btn" id="svcPillBtn" onclick="toggleDrop('drop-service', event)">
+          <span class="dot warn"></span><span>Service: Checking...</span><span class="caret">&#9662;</span>
+        </button>
+        <div class="drop-menu" id="svcMenu"></div>
+      </div>
+
+      <div class="pill-drop" id="drop-shield">
+        <button class="pill-btn" id="shieldPillBtn" onclick="toggleDrop('drop-shield', event)">
+          <span class="dot ok"></span><span>Shield: Checking...</span><span class="caret">&#9662;</span>
+        </button>
+        <div class="drop-menu" id="shieldMenu"></div>
+      </div>
+
+      <div class="pill-drop" id="drop-defender">
+        <button class="pill-btn" id="defPillBtn" onclick="toggleDrop('drop-defender', event)">
+          <span class="dot warn"></span><span>Defender: Checking...</span><span class="caret">&#9662;</span>
+        </button>
+        <div class="drop-menu" id="defMenu"></div>
+      </div>
+
+      <div class="pill-drop" id="drop-qbit">
+        <button class="pill-btn" id="qbitPillBtn" onclick="toggleDrop('drop-qbit', event)">
+          <span class="dot ok"></span><span>qBittorrent: Checking...</span><span class="caret">&#9662;</span>
+        </button>
+        <div class="drop-menu" id="qbitMenu"></div>
+      </div>
+
       <button class="btn" onclick="refreshStatus()">Refresh</button>
     </div>
   </header>
@@ -322,7 +431,7 @@
       <button class="tab-btn active" data-tab="security">Security &amp; Malware Guardian</button>
       <button class="tab-btn" data-tab="shield">Guardian Shield &amp; Policies</button>
       <button class="tab-btn" data-tab="media">Media Library Organizer</button>
-      <button class="tab-btn" data-tab="ampchor">Ampchor Media Hub</button>
+      <button class="tab-btn" data-tab="ampchor">Media Hub Services</button>
       <button class="tab-btn" data-tab="quarantine">Quarantine &amp; Undo History</button>
       <button class="tab-btn" data-tab="chat">Ask Local AI</button>
     </div>
@@ -490,38 +599,37 @@
       </div>
     </section>
 
-    <!-- TAB 2B: AMPCHOR MEDIA HUB -->
+    <!-- TAB 2B: MEDIA HUB SERVICES -->
     <section id="tab-ampchor" class="tab-panel">
       <div class="card">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
           <div>
-            <h2>Ampchor Media Hub Integration</h2>
+            <h2>Connected Streaming &amp; Companion Services</h2>
             <p class="desc" style="margin-bottom:0;">
-              Connects your <b>Ampchor</b> streaming hub with <b>Local Guardian AI</b> — auto-allowlisting Ampchor in Guardian Shield, verifying &amp; organizing your media folders before Ampchor indexes them, and using your offline AI to build custom 24/7 <b>AmpTV</b> channels.
+              Switch between <b>Ampchor</b>, <b>Jellyfin</b>, or add any custom local service (Plex, Emby, Kodi, Sonarr, Navidrome, etc.). All services appear in the top header status dropdown with live health dots, 1-click launch, Web UI open, and Guardian Shield allowlisting.
             </p>
           </div>
           <div class="btn-row">
-            <button class="btn primary" id="btnAmpLaunch" onclick="launchAmpchor()">Launch Ampchor</button>
-            <button class="btn" id="btnAmpWeb" onclick="openAmpchorWeb()">Open Ampchor Web UI</button>
-            <button class="btn success" onclick="allowlistAmpchor()">Allowlist in Shield</button>
+            <button class="btn primary" onclick="openAddServiceModal()">+ Add Custom Service</button>
+            <button class="btn" onclick="loadAmpchorStatus()">Refresh Services</button>
           </div>
         </div>
         <div class="stats-strip" id="ampStats" style="margin-top:14px;"></div>
-        <div class="ai-note" id="ampPathNote"></div>
+        <div id="servicesTableWrap"></div>
       </div>
 
       <div class="card">
-        <h2>Guardian-Verified Libraries Ready for Ampchor</h2>
-        <p class="desc">Click <b>Copy Path</b> to add these clean, <code>ffprobe</code>-verified, Canary-protected libraries directly inside Ampchor (Movies, TV, Anime, Music).</p>
+        <h2>Guardian-Verified Libraries Ready for Your Media Hub</h2>
+        <p class="desc">Click <b>Copy Path</b> to add these clean, <code>ffprobe</code>-verified, Canary-protected libraries directly into Ampchor, Jellyfin, or any custom streaming service.</p>
         <div id="ampLibsWrap"></div>
       </div>
 
       <div class="card">
-        <h2>Local AI AmpTV Channel Builder</h2>
-        <p class="desc">Let your offline Local AI scan the real titles in your Movies, TV, and Anime libraries and design custom 24/7 AmpTV channel lineups for Ampchor.</p>
+        <h2>Local AI Channel &amp; Playlist Builder</h2>
+        <p class="desc">Let your offline Local AI scan the real titles in your Movies, TV, and Anime libraries and design custom 24/7 channels (AmpTV) or themed playlists.</p>
         <div class="chat-input-row">
           <input type="text" id="amptvTheme" placeholder="Optional mood/theme (e.g., Late-Night Sci-Fi &amp; Anime, Comedy Marathon, Action Weekend)..." />
-          <button class="btn primary" id="btnAmpTv" onclick="generateAmpTv()">Generate AmpTV Channels</button>
+          <button class="btn primary" id="btnAmpTv" onclick="generateAmpTv()">Generate Channel Lineups</button>
         </div>
         <div class="log-box" id="amptvLog"></div>
         <div id="amptvResult" class="msg ai" style="display:none;max-width:100%;margin-top:12px;"></div>
@@ -560,6 +668,41 @@
         </div>
       </div>
     </section>
+  </div>
+
+  <div class="modal-backdrop" id="addServiceModal" onclick="if(event.target===this) closeAddServiceModal()">
+    <div class="modal">
+      <h3>Add Custom Local Service</h3>
+      <p class="desc" style="margin-bottom:12px;">Add any streaming server, media app, or local tool (e.g. Plex, Emby, Kodi, Navidrome, Sonarr) to your header status dropdown.</p>
+      <div class="field">
+        <label>Service Name *</label>
+        <input type="text" id="newSvcName" placeholder="e.g., Plex Media Server" />
+      </div>
+      <div class="field">
+        <label>Category</label>
+        <select id="newSvcCategory">
+          <option value="streaming">Streaming / Media Hub</option>
+          <option value="downloader">Downloader / Automation</option>
+          <option value="utility">System / Utility</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Local Web UI URL (optional)</label>
+        <input type="text" id="newSvcUrl" placeholder="e.g., http://127.0.0.1:32400/web" />
+      </div>
+      <div class="field">
+        <label>Executable Path (optional — enables Launch &amp; Auto-Allowlist)</label>
+        <input type="text" id="newSvcExe" placeholder="e.g., C:\Program Files\Plex\Plex Media Server\Plex Media Server.exe" />
+      </div>
+      <div class="field">
+        <label>Process Name Match (optional — auto-inferred if blank)</label>
+        <input type="text" id="newSvcProc" placeholder="e.g., plex" />
+      </div>
+      <div class="btn-row" style="justify-content:flex-end;margin-top:14px;">
+        <button class="btn" onclick="closeAddServiceModal()">Cancel</button>
+        <button class="btn primary" onclick="submitNewService()">Save Service</button>
+      </div>
+    </div>
   </div>
 
   <div class="toast" id="toast"></div>
@@ -606,63 +749,145 @@
       return await res.json();
     }
 
+    function switchTab(tabId) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tabId));
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'tab-' + tabId));
+      if (tabId === 'quarantine') loadQuarantineAndHistory();
+      if (tabId === 'shield') loadShieldAndPolicies();
+      if (tabId === 'ampchor') loadAmpchorStatus();
+    }
+
+    function toggleDrop(id, evt) {
+      if (evt) evt.stopPropagation();
+      const target = document.getElementById(id);
+      const wasOpen = target.classList.contains('open');
+      closeAllDrops();
+      if (!wasOpen) target.classList.add('open');
+    }
+
+    function closeAllDrops() {
+      document.querySelectorAll('.pill-drop.open').forEach(el => el.classList.remove('open'));
+    }
+
+    document.addEventListener('click', () => closeAllDrops());
+
+    function openAddServiceModal() {
+      closeAllDrops();
+      document.getElementById('addServiceModal').classList.add('open');
+      setTimeout(() => document.getElementById('newSvcName').focus(), 50);
+    }
+
+    function closeAddServiceModal() {
+      document.getElementById('addServiceModal').classList.remove('open');
+    }
+
     async function refreshStatus() {
       try {
         const s = await api('/api/status');
-        const aiPill = document.getElementById('aiPill');
-        if (s.ai.online && s.ai.model_installed) {
-          aiPill.innerHTML = `<span class="dot ok"></span>Local AI: ${esc(s.ai.model)} Ready`;
-        } else if (s.ai.online) {
-          aiPill.innerHTML = `<span class="dot warn"></span>Ollama Online (pulling ${esc(s.ai.model)})`;
-        } else {
-          aiPill.innerHTML = `<span class="dot bad"></span>Ollama Offline <button class="btn" style="padding:2px 8px;font-size:11px;margin-left:6px" onclick="startAi()">Start</button>`;
-        }
+        window._lastStatus = s;
 
-        const ms = document.getElementById('modelSelect');
+        // 1. Unified Local AI Status + Model Switcher Dropdown
+        const aiBtn = document.getElementById('aiPillBtn');
+        const aiMenu = document.getElementById('aiMenu');
         const models = s.ai.available_models || [];
-        if (models.length) {
-          ms.style.display = 'inline-block';
-          ms.innerHTML = models.map(m => `<option value="${esc(m)}" ${m === s.ai.model ? 'selected' : ''}>Model: ${esc(m)}</option>`).join('');
+        if (s.ai.online && s.ai.model_installed) {
+          aiBtn.innerHTML = `<span class="dot ok"></span><span>AI: ${esc(s.ai.model)}</span><span class="caret">&#9662;</span>`;
+        } else if (s.ai.online) {
+          aiBtn.innerHTML = `<span class="dot warn"></span><span>AI: ${esc(s.ai.model)}</span><span class="caret">&#9662;</span>`;
         } else {
-          ms.style.display = 'none';
+          aiBtn.innerHTML = `<span class="dot bad"></span><span>AI: Offline</span><span class="caret">&#9662;</span>`;
         }
+        aiMenu.innerHTML = `
+          <div class="drop-header">${s.ai.online ? 'Ollama Online (' + esc(s.ai.url) + ')' : 'Ollama Offline'}</div>
+          ${!s.ai.online ? `<button class="drop-item" onclick="closeAllDrops(); startAi()"><span class="left"><span class="dot warn"></span>Start Ollama Server</span></button><div class="drop-sep"></div>` : ''}
+          ${models.map(m => `
+            <button class="drop-item ${m === s.ai.model ? 'active' : ''}" onclick="closeAllDrops(); switchModel('${esc(m)}')">
+              <span class="left"><span class="dot ${m === s.ai.model ? 'ok' : 'warn'}"></span>${esc(m)}</span>
+              <span>${m === s.ai.model ? '&#10003;' : ''}</span>
+            </button>
+          `).join('')}
+          <div class="drop-sep"></div>
+          <button class="drop-item" onclick="closeAllDrops(); switchTab('chat')"><span class="left">Ask Local AI Chat</span></button>
+        `;
 
-        const defPill = document.getElementById('defPill');
-        if (s.defender && s.defender.realtime) {
-          defPill.innerHTML = `<span class="dot ok"></span>Defender Active (${esc(s.defender.sig_version || 'OK')})`;
-        } else if (s.defender && s.defender.mpcmdrun_available) {
-          defPill.innerHTML = `<span class="dot warn"></span>Defender CLI Ready`;
+        // 2. Unified Streaming / Services Status + Selector Dropdown
+        const svcState = s.services_state || { services: [], active: null };
+        const activeSvc = svcState.active;
+        const allSvcs = svcState.services || [];
+        const svcBtn = document.getElementById('svcPillBtn');
+        const svcMenu = document.getElementById('svcMenu');
+        if (activeSvc) {
+          const dotCls = activeSvc.running ? 'ok' : (activeSvc.installed ? 'warn' : 'bad');
+          const stLbl = activeSvc.running ? 'Live' : (activeSvc.installed ? 'Ready' : 'Missing');
+          svcBtn.innerHTML = `<span class="dot ${dotCls}"></span><span>${esc(activeSvc.name)}: ${stLbl}</span><span class="caret">&#9662;</span>`;
         } else {
-          defPill.innerHTML = `<span class="dot bad"></span>Defender Unavailable`;
+          svcBtn.innerHTML = `<span class="dot warn"></span><span>Services</span><span class="caret">&#9662;</span>`;
         }
+        svcMenu.innerHTML = `
+          <div class="drop-header">Active Media / Companion Service</div>
+          ${allSvcs.map(sv => {
+            const dc = sv.running ? 'ok' : (sv.installed ? 'warn' : 'bad');
+            const isAct = activeSvc && sv.id === activeSvc.id;
+            return `
+              <button class="drop-item ${isAct ? 'active' : ''}" onclick="closeAllDrops(); selectService('${esc(sv.id)}')">
+                <span class="left"><span class="dot ${dc}"></span>${esc(sv.name)}</span>
+                <span style="font-size:11px;color:var(--muted)">${sv.running ? 'Live' : (sv.installed ? 'Ready' : 'Off')}${isAct ? ' &#10003;' : ''}</span>
+              </button>
+            `;
+          }).join('')}
+          ${activeSvc ? `
+            <div class="drop-sep"></div>
+            <button class="drop-item" onclick="closeAllDrops(); launchService('${esc(activeSvc.id)}')"><span class="left">Launch ${esc(activeSvc.name)}</span></button>
+            ${activeSvc.web_url ? `<button class="drop-item" onclick="closeAllDrops(); window.open('${esc(activeSvc.web_url)}','_blank')"><span class="left">Open ${esc(activeSvc.name)} Web UI</span></button>` : ''}
+          ` : ''}
+          <div class="drop-sep"></div>
+          <button class="drop-item" onclick="openAddServiceModal()"><span class="left" style="color:var(--accent)">+ Add Custom Service...</span></button>
+          <button class="drop-item" onclick="closeAllDrops(); switchTab('ampchor')"><span class="left">Manage All Services</span></button>
+        `;
 
-        const sp = document.getElementById('shieldPill');
+        // 3. Unified Guardian Shield Status + Quick Actions Dropdown
         window._shieldRunning = !!(s.shield && s.shield.running);
         window._ctxMenuInstalled = !!s.context_menu_installed;
-        if (window._shieldRunning) {
-          const oa = s.shield.open_alerts || 0;
-          sp.innerHTML = `<span class="dot ${oa ? 'bad' : 'ok'}"></span>Shield: Active${oa ? ' (' + oa + ' alert)' : ''}`;
-        } else {
-          sp.innerHTML = `<span class="dot warn"></span>Shield: Paused`;
-        }
+        const oa = (s.shield && s.shield.open_alerts) || 0;
+        const can = s.canary || {};
+        const shBtn = document.getElementById('shieldPillBtn');
+        const shMenu = document.getElementById('shieldMenu');
+        const shDot = window._shieldRunning ? (oa ? 'bad' : 'ok') : 'warn';
+        shBtn.innerHTML = `<span class="dot ${shDot}"></span><span>Shield: ${window._shieldRunning ? (oa ? oa + ' Alert' : 'Active') : 'Paused'}</span><span class="caret">&#9662;</span>`;
+        shMenu.innerHTML = `
+          <div class="drop-header">Canaries: ${can.healthy_count || 0}/${can.deployed_count || 0} &bull; Policies: ${((s.policies && s.policies.total_indicators) || 0).toLocaleString()}</div>
+          <button class="drop-item" onclick="closeAllDrops(); toggleShield()"><span class="left"><span class="dot ${window._shieldRunning ? 'warn' : 'ok'}"></span>${window._shieldRunning ? 'Pause Real-Time Shield' : 'Start Real-Time Shield'}</span></button>
+          <button class="drop-item" onclick="closeAllDrops(); switchTab('shield'); updatePoliciesNow('policyLog')"><span class="left">Update Threat Policies Now</span></button>
+          <button class="drop-item" onclick="closeAllDrops(); switchTab('shield'); runCanaryDrill()"><span class="left">Run Safe Ransomware Drill</span></button>
+          <div class="drop-sep"></div>
+          <button class="drop-item" onclick="closeAllDrops(); switchTab('shield')"><span class="left">Open Shield &amp; Policies</span></button>
+        `;
 
-        const amp = s.ampchor || {};
-        window._ampchorWebUrl = amp.web_url || 'http://127.0.0.1:3000';
-        const ap = document.getElementById('ampPill');
-        if (amp.running) {
-          ap.innerHTML = `<span class="dot ok"></span>Ampchor: Running`;
-        } else if (amp.installed) {
-          ap.innerHTML = `<span class="dot warn"></span>Ampchor: Ready`;
-        } else {
-          ap.innerHTML = `<span class="dot bad"></span>Ampchor: Not Installed`;
-        }
+        // 4. Unified Defender Status + Quick Actions Dropdown
+        const defBtn = document.getElementById('defPillBtn');
+        const defMenu = document.getElementById('defMenu');
+        const defOk = !!(s.defender && s.defender.realtime);
+        const defCli = !!(s.defender && s.defender.mpcmdrun_available);
+        defBtn.innerHTML = `<span class="dot ${defOk ? 'ok' : (defCli ? 'warn' : 'bad')}"></span><span>Defender: ${defOk ? 'Active' : (defCli ? 'CLI' : 'Off')}</span><span class="caret">&#9662;</span>`;
+        defMenu.innerHTML = `
+          <div class="drop-header">Signatures: ${esc((s.defender && s.defender.sig_version) || 'Unknown')}</div>
+          <button class="drop-item" onclick="closeAllDrops(); switchTab('security'); startSecurityScan('quick_ai')"><span class="left">Quick Defender + Shield Scan</span></button>
+          <button class="drop-item" onclick="closeAllDrops(); switchTab('security'); updateDefender()"><span class="left">Update Defender Definitions</span></button>
+          <div class="drop-sep"></div>
+          <button class="drop-item" onclick="closeAllDrops(); switchTab('security')"><span class="left">Open Security Guardian</span></button>
+        `;
 
-        const qbitPill = document.getElementById('qbitPill');
-        if (s.qbittorrent.online) {
-          qbitPill.innerHTML = `<span class="dot ok"></span>qBittorrent (${s.qbittorrent.active_downloads} active protected)`;
-        } else {
-          qbitPill.innerHTML = `<span class="dot ok"></span>qBittorrent Idle`;
-        }
+        // 5. Unified qBittorrent Status + Quick Actions Dropdown
+        const qb = s.qbittorrent || {};
+        const qbBtn = document.getElementById('qbitPillBtn');
+        const qbMenu = document.getElementById('qbitMenu');
+        qbBtn.innerHTML = `<span class="dot ${qb.online ? 'ok' : 'warn'}"></span><span>qBittorrent: ${qb.online ? (qb.active_downloads + ' Active') : 'Idle'}</span><span class="caret">&#9662;</span>`;
+        qbMenu.innerHTML = `
+          <div class="drop-header">${qb.online ? 'WebUI Connected' : 'qBittorrent Not Running'}</div>
+          ${qb.online && qb.web_url ? `<button class="drop-item" onclick="closeAllDrops(); window.open('${esc(qb.web_url)}','_blank')"><span class="left">Open qBittorrent WebUI</span></button>` : ''}
+          <button class="drop-item" onclick="closeAllDrops(); switchTab('media')"><span class="left">Open Media Organizer</span></button>
+          <button class="drop-item" onclick="openAddServiceModal()"><span class="left" style="color:var(--accent)">+ Add Another Downloader...</span></button>
+        `;
 
         const dg = document.getElementById('drivesGrid');
         dg.innerHTML = (s.drives || []).map(d => `
@@ -692,8 +917,7 @@
       setTimeout(refreshStatus, 1200);
     }
 
-    async function switchModel() {
-      const model = document.getElementById('modelSelect').value;
+    async function switchModel(model) {
       if (!model) return;
       const res = await api('/api/ai/model', 'POST', { model });
       if (res.ok) {
@@ -932,26 +1156,58 @@
 
     async function loadAmpchorStatus() {
       try {
-        const a = await api('/api/ampchor/status');
-        window._ampchorWebUrl = a.web_url || 'http://127.0.0.1:3000';
+        const st = await api('/api/services');
+        const svcs = st.services || [];
+        const active = st.active;
+        const runningCnt = svcs.filter(x => x.running).length;
+        const trustedCnt = svcs.filter(x => x.allowlisted).length;
         document.getElementById('ampStats').innerHTML = `
-          <div class="stat-box"><div class="num" style="color:${a.installed ? 'var(--ok)' : 'var(--warn)'}">${a.installed ? 'INSTALLED' : 'MISSING'}</div><div class="lbl">Ampchor App</div></div>
-          <div class="stat-box"><div class="num" style="color:${a.running ? 'var(--ok)' : 'var(--warn)'}">${a.running ? 'RUNNING' : 'STOPPED'}</div><div class="lbl">Server Status</div></div>
-          <div class="stat-box"><div class="num" style="font-size:15px;">${esc((a.ports && a.ports.length) ? a.ports.join(', ') : (a.web_url || '3000'))}</div><div class="lbl">Local Port / URL</div></div>
-          <div class="stat-box"><div class="num" style="color:${a.allowlisted ? 'var(--ok)' : 'var(--warn)'}">${a.allowlisted ? 'TRUSTED' : 'NOT YET'}</div><div class="lbl">Guardian Shield Allowlist</div></div>
+          <div class="stat-box"><div class="num" style="color:var(--accent)">${esc(active ? active.name : 'None')}</div><div class="lbl">Active Media Service</div></div>
+          <div class="stat-box"><div class="num" style="color:var(--ok)">${runningCnt} / ${svcs.length}</div><div class="lbl">Services Running</div></div>
+          <div class="stat-box"><div class="num">${trustedCnt} / ${svcs.length}</div><div class="lbl">Allowlisted in Shield</div></div>
+          <div class="stat-box"><div class="num">${(st.libraries || []).length}</div><div class="lbl">Ready Media Libraries</div></div>
         `;
-        document.getElementById('ampPathNote').textContent = a.exe_path
-          ? 'Detected executable: ' + a.exe_path
-          : 'Ampchor.exe not detected yet — install Ampchor and click Refresh.';
 
-        const libs = a.libraries || [];
+        document.getElementById('servicesTableWrap').innerHTML = svcs.length ? `
+          <table>
+            <thead><tr><th>Status</th><th>Service</th><th>Port / Web UI</th><th>Shield</th><th>Actions</th></tr></thead>
+            <tbody>
+              ${svcs.map(sv => {
+                const isAct = active && sv.id === active.id;
+                const dot = sv.running ? 'ok' : (sv.installed ? 'warn' : 'bad');
+                return `
+                  <tr>
+                    <td><span class="dot ${dot}"></span> <b style="margin-left:4px;">${sv.running ? 'Running' : (sv.installed ? 'Ready' : 'Not Found')}</b></td>
+                    <td>
+                      <b>${esc(sv.name)}</b> ${isAct ? '<span class="badge MOVE_FOLDER" style="margin-left:5px;">ACTIVE</span>' : ''}
+                      <div class="ai-note">${esc(sv.category)} &bull; <span class="path-cell">${esc(sv.exe_path || 'Web-only service')}</span></div>
+                    </td>
+                    <td class="path-cell">${esc(sv.web_url || '—')}${sv.ports && sv.ports.length ? `<div class="ai-note">Ports: ${esc(sv.ports.join(', '))}</div>` : ''}</td>
+                    <td><span class="badge ${sv.allowlisted ? 'Low' : 'Medium'}">${sv.allowlisted ? 'Trusted' : 'Unlisted'}</span></td>
+                    <td>
+                      <div class="btn-row">
+                        ${!isAct ? `<button class="btn" onclick="selectService('${esc(sv.id)}')">Set Active</button>` : ''}
+                        ${sv.exe_path ? `<button class="btn primary" onclick="launchService('${esc(sv.id)}')">Launch</button>` : ''}
+                        ${sv.web_url ? `<button class="btn" onclick="window.open('${esc(sv.web_url)}','_blank')">Web UI</button>` : ''}
+                        <button class="btn success" onclick="allowlistService('${esc(sv.id)}')">Trust</button>
+                        ${!sv.builtin ? `<button class="btn danger" onclick="removeService('${esc(sv.id)}')">Remove</button>` : ''}
+                      </div>
+                    </td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        ` : `<div class="empty-state">No services configured yet. Click "+ Add Custom Service" to add one.</div>`;
+
+        const libs = st.libraries || [];
         document.getElementById('ampLibsWrap').innerHTML = libs.length ? `
           <table>
-            <thead><tr><th>Ampchor Type</th><th>Library Path</th><th>Items</th><th>Copy</th></tr></thead>
+            <thead><tr><th>Media Type</th><th>Library Path</th><th>Items</th><th>Copy</th></tr></thead>
             <tbody>
               ${libs.map(l => `
                 <tr>
-                  <td><span class="badge MOVE_FOLDER">${esc(l.ampchor_type)}</span></td>
+                  <td><span class="badge MOVE_FOLDER">${esc(l.media_type)}</span></td>
                   <td class="path-cell">${esc(l.path)}</td>
                   <td>${l.exists ? (l.top_level_items + ' item(s)') : '<span style="color:var(--warn)">Folder missing</span>'}</td>
                   <td><button class="btn" onclick="copyText('${esc(l.path).replace(/\\\\/g,'\\\\\\\\')}')">Copy Path</button></td>
@@ -961,7 +1217,7 @@
           </table>
         ` : `<div class="empty-state">No media libraries configured in config.json.</div>`;
       } catch (e) {
-        showToast('Failed to load Ampchor status: ' + e.message);
+        showToast('Failed to load services: ' + e.message);
       }
     }
 
@@ -969,20 +1225,54 @@
       navigator.clipboard.writeText(txt).then(() => showToast('Copied: ' + txt)).catch(() => showToast(txt));
     }
 
-    async function launchAmpchor() {
-      const res = await api('/api/ampchor/launch', 'POST', {});
-      showToast(res.ok ? 'Launching Ampchor...' : ('Launch failed: ' + res.error));
-      setTimeout(() => { refreshStatus(); loadAmpchorStatus(); }, 3500);
+    async function selectService(id) {
+      const res = await api('/api/services/select', 'POST', { id });
+      if (res.ok) {
+        showToast('Switched active service.');
+        refreshStatus();
+        loadAmpchorStatus();
+      }
     }
 
-    function openAmpchorWeb() {
-      window.open(window._ampchorWebUrl || 'http://127.0.0.1:3000', '_blank');
+    async function launchService(id) {
+      const res = await api('/api/services/launch', 'POST', { id });
+      showToast(res.ok ? res.message : ('Launch failed: ' + res.error));
+      setTimeout(() => { refreshStatus(); loadAmpchorStatus(); }, 3000);
     }
 
-    async function allowlistAmpchor() {
-      const res = await api('/api/ampchor/allowlist', 'POST', {});
-      showToast(res.ok ? ('Allowlisted Ampchor: ' + res.allowlisted_path) : ('Failed: ' + res.error));
+    async function allowlistService(id) {
+      const res = await api('/api/services/allowlist', 'POST', { id });
+      showToast(res.ok ? ('Allowlisted ' + res.name + ' in Guardian Shield.') : ('Failed: ' + res.error));
       loadAmpchorStatus();
+    }
+
+    async function removeService(id) {
+      if (!confirm('Remove this custom service from Local Guardian AI?')) return;
+      const res = await api('/api/services/remove', 'POST', { id });
+      if (res.ok) {
+        showToast('Service removed.');
+        refreshStatus();
+        loadAmpchorStatus();
+      }
+    }
+
+    async function submitNewService() {
+      const name = document.getElementById('newSvcName').value.trim();
+      const category = document.getElementById('newSvcCategory').value;
+      const web_url = document.getElementById('newSvcUrl').value.trim();
+      const exe_path = document.getElementById('newSvcExe').value.trim();
+      const process_match = document.getElementById('newSvcProc').value.trim();
+      if (!name) { showToast('Please enter a service name.'); return; }
+      const res = await api('/api/services/add', 'POST', { name, category, web_url, exe_path, process_match });
+      if (res.ok) {
+        ['newSvcName','newSvcUrl','newSvcExe','newSvcProc'].forEach(id => document.getElementById(id).value = '');
+        closeAddServiceModal();
+        showToast('Added custom service: ' + name);
+        refreshStatus();
+        loadAmpchorStatus();
+      } else {
+        showToast('Error: ' + (res.error || 'Failed to add service'));
+      }
     }
 
     async function generateAmpTv() {
@@ -991,15 +1281,15 @@
       const resEl = document.getElementById('amptvResult');
       resEl.style.display = 'none';
       document.getElementById('btnAmpTv').disabled = true;
-      const job = await api('/api/ampchor/amptv-ideas', 'POST', { theme });
+      const job = await api('/api/services/channel-ideas', 'POST', { theme });
       pollJob(job.job_id, logEl, j => {
         document.getElementById('btnAmpTv').disabled = false;
         if (j.status === 'done' && j.result && j.result.ok) {
           resEl.textContent = j.result.channels_plan;
           resEl.style.display = 'block';
-          showToast('AmpTV channel lineups generated locally!');
+          showToast('Channel lineups generated locally!');
         } else {
-          showToast('AmpTV generation failed: ' + ((j.result && j.result.channels_plan) || j.error || 'AI offline'));
+          showToast('Generation failed: ' + ((j.result && j.result.channels_plan) || j.error || 'AI offline'));
         }
       });
     }

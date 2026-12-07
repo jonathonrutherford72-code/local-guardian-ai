@@ -7,10 +7,27 @@
   "ffprobe_path": "C:\\Program Files\\Jellyfin\\Server\\ffprobe.exe",
   "mpcmdrun_path": "C:\\Program Files\\Windows Defender\\MpCmdRun.exe",
   "qbittorrent_api": "http://127.0.0.1:8080/api/v2/torrents/info",
-  "ampchor": {
-    "exe_path": "%LOCALAPPDATA%\\Programs\\Ampchor\\Ampchor.exe",
-    "web_url": "http://127.0.0.1:3000"
-  },
+  "active_service": "ampchor",
+  "services": [
+    {
+      "id": "ampchor",
+      "name": "Ampchor",
+      "category": "streaming",
+      "exe_path": "%LOCALAPPDATA%\\Programs\\Ampchor\\Ampchor.exe",
+      "process_match": "ampchor",
+      "web_url": "http://127.0.0.1:3000",
+      "builtin": true
+    },
+    {
+      "id": "jellyfin",
+      "name": "Jellyfin",
+      "category": "streaming",
+      "exe_path": "C:\\Program Files\\Jellyfin\\Server\\jellyfin-windows-tray\\Jellyfin.Windows.Tray.exe",
+      "process_match": "jellyfin",
+      "web_url": "http://127.0.0.1:8096",
+      "builtin": true
+    }
+  ],
   "media_libraries": {
     "movies": {
       "label": "Movies (C:\\Media\\Movies)",

@@ -25,7 +25,6 @@ STATIC_DIR = BASE_DIR / "static"
 
 sys.path.insert(0, str(BASE_DIR))
 from ai_engine import LocalAIEngine
-from ampchor_bridge import AmpchorBridge
 from media_organizer import MediaOrganizer
 from ransomware_canary import (
     RansomwareCanary,
@@ -36,6 +35,7 @@ from ransomware_canary import (
 from realtime_shield import RealTimeShield
 from scan_file_cli import install_context_menu, is_context_menu_installed, uninstall_context_menu
 from security_scanner import SecurityScanner
+from services_manager import ServicesManager
 from threat_intel import ThreatIntelDB
 
 
@@ -132,7 +132,7 @@ INTEL = ThreatIntelDB(CONFIG)
 SECURITY = SecurityScanner(CONFIG, AI, threat_intel=INTEL)
 CANARY = RansomwareCanary(CONFIG)
 SHIELD = RealTimeShield(CONFIG, SECURITY, canary=CANARY)
-AMPCHOR = AmpchorBridge(CONFIG, AI, INTEL)
+SERVICES = ServicesManager(CONFIG, CONFIG_PATH, AI, INTEL)
 MEDIA = MediaOrganizer(CONFIG, AI)
 JOBS = JobManager()
 
@@ -194,6 +194,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                         "modified": datetime.fromtimestamp(rf.stat().st_mtime).strftime("%Y-%m-%d %H:%M"),
                     })
             qbit_on, qbit_active = MEDIA.get_active_qbittorrent_paths()
+            svc_state = SERVICES.get_all_status()
             self._send_json({
                 "app_name": CONFIG.get("app_name", "Local Guardian AI"),
                 "ai": AI.get_status(),
@@ -201,11 +202,17 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 "policies": INTEL.get_policy_summary(),
                 "shield": SHIELD.get_status(),
                 "canary": CANARY.get_status(),
-                "ampchor": AMPCHOR.get_status(),
+                "services_state": svc_state,
+                "ampchor": next((s for s in svc_state["services"] if s["id"] == "ampchor"), svc_state["active"]),
                 "context_menu_installed": is_context_menu_installed(),
                 "drives": get_drive_stats(CONFIG),
                 "media_libraries": CONFIG.get("media_libraries", {}),
-                "qbittorrent": {"online": qbit_on, "active_downloads": len(qbit_active)},
+                "qbittorrent": {
+                    "online": qbit_on,
+                    "active_downloads": len(qbit_active),
+                    "api_url": CONFIG.get("qbittorrent_api", "http://127.0.0.1:8080/api/v2/torrents/info"),
+                    "web_url": CONFIG.get("qbittorrent_api", "http://127.0.0.1:8080").split("/api/")[0],
+                },
                 "quarantine_count": sum(1 for q in SECURITY.list_quarantine() if q.get("status") == "quarantined"),
                 "recent_reports": recent_reports,
             })
@@ -219,8 +226,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
             })
             return
 
+        if path == "/api/services":
+            self._send_json(SERVICES.get_all_status())
+            return
+
         if path == "/api/ampchor/status":
-            self._send_json(AMPCHOR.get_status())
+            st = SERVICES.get_all_status()
+            amp = next((s for s in st["services"] if s["id"] == "ampchor"), st["active"])
+            self._send_json({**(amp or {}), "libraries": st["libraries"]})
             return
 
         if path == "/api/shield/alerts":
@@ -289,9 +302,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
             libs_txt = ", ".join(
                 f"{k.title()}: {v.get('path', '')}" for k, v in CONFIG.get("media_libraries", {}).items()
             )
-            amp = AMPCHOR.get_status()
-            amp_txt = f"Ampchor: {'Running at ' + amp['web_url'] if amp['running'] else ('Installed' if amp['installed'] else 'Not installed')}."
-            ctx = f"Drives: {drive_txt}. Libraries: {libs_txt}. {amp_txt}"
+            svc_st = SERVICES.get_all_status()
+            svc_summary = ", ".join(
+                f"{s['name']} ({'Running' if s['running'] else ('Installed' if s['installed'] else 'Not installed')})"
+                for s in svc_st.get("services", [])
+            )
+            ctx = f"Drives: {drive_txt}. Libraries: {libs_txt}. Services: {svc_summary}."
             self._send_json(AI.chat(msg, context_summary=ctx))
             return
 
@@ -416,21 +432,53 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": False, "error": f"Unknown process action: {action}"}, 400)
             return
 
+        if path == "/api/services/select":
+            self._send_json(SERVICES.select_active(str(body.get("id", ""))))
+            return
+
+        if path == "/api/services/add":
+            self._send_json(
+                SERVICES.add_service(
+                    name=str(body.get("name", "")),
+                    web_url=str(body.get("web_url", "")),
+                    exe_path=str(body.get("exe_path", "")),
+                    process_match=str(body.get("process_match", "")),
+                    category=str(body.get("category", "streaming")),
+                )
+            )
+            return
+
+        if path == "/api/services/remove":
+            self._send_json(SERVICES.remove_service(str(body.get("id", ""))))
+            return
+
+        if path == "/api/services/launch":
+            self._send_json(SERVICES.launch_service(body.get("id")))
+            return
+
+        if path == "/api/services/allowlist":
+            self._send_json(SERVICES.allowlist_service(body.get("id")))
+            return
+
+        if path == "/api/services/channel-ideas" or path == "/api/ampchor/amptv-ideas":
+            theme = str(body.get("theme", "")).strip()
+            svc_name = str(body.get("service_name", "")).strip()
+            if not svc_name:
+                st = SERVICES.get_all_status()
+                svc_name = (st.get("active") or {}).get("name", "Ampchor")
+            job_id = JOBS.start_job(
+                f"AI Channel Builder ({svc_name})",
+                lambda log_cb=None: SERVICES.generate_channel_ideas(theme=theme, service_name=svc_name),
+            )
+            self._send_json({"job_id": job_id})
+            return
+
         if path == "/api/ampchor/launch":
-            self._send_json(AMPCHOR.launch_app())
+            self._send_json(SERVICES.launch_service("ampchor"))
             return
 
         if path == "/api/ampchor/allowlist":
-            self._send_json(AMPCHOR.ensure_allowlisted())
-            return
-
-        if path == "/api/ampchor/amptv-ideas":
-            theme = str(body.get("theme", "")).strip()
-            job_id = JOBS.start_job(
-                "AI AmpTV Channel Builder",
-                lambda log_cb=None: AMPCHOR.generate_amptv_channels(theme=theme),
-            )
-            self._send_json({"job_id": job_id})
+            self._send_json(SERVICES.allowlist_service("ampchor"))
             return
 
         if path == "/api/system/context-menu":
@@ -517,10 +565,9 @@ def main() -> None:
     port = int(CONFIG.get("dashboard_port", 8765))
     open_browser = "--no-browser" not in sys.argv
 
-    # Ensure Ollama is awake, Ampchor is allowlisted if present, & Real-Time Folder Shield is running
+    # Ensure Ollama is awake, installed built-in media hubs are allowlisted, & Real-Time Folder Shield is running
     threading.Thread(target=AI.ensure_ollama_running, daemon=True).start()
-    if AMPCHOR.find_executable():
-        AMPCHOR.ensure_allowlisted()
+    SERVICES.allowlist_installed_builtins()
     SHIELD.start()
 
     server = ThreadingHTTPServer((host, port), DashboardHandler)
