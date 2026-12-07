@@ -111,18 +111,28 @@ class MediaOrganizer:
     # Safety Checks: qBittorrent, Playability (Null-Header + ffprobe)
     # ------------------------------------------------------------------
     def get_active_qbittorrent_paths(self) -> Tuple[bool, List[str]]:
-        """Returns (qbit_reachable, list_of_normalized_active_download_paths)."""
+        """Returns (qbit_reachable, list_of_normalized_active_download_paths).
+        Only protects each active torrent's specific content_path (never an entire library root)."""
         try:
             req = urllib.request.Request(self.qbit_api, method="GET")
             with urllib.request.urlopen(req, timeout=2) as resp:
                 torrents = json.loads(resp.read().decode("utf-8", errors="replace"))
+            library_roots = {
+                os.path.normcase(os.path.abspath(lib.get("path", "")))
+                for lib in self.config.get("media_libraries", {}).values()
+                if lib.get("path")
+            }
             active: List[str] = []
             for t in torrents:
                 if float(t.get("progress", 1.0)) < 1.0:
-                    for key in ("content_path", "save_path"):
-                        val = t.get(key)
-                        if val:
-                            active.append(os.path.normcase(os.path.abspath(val)))
+                    val = t.get("content_path") or ""
+                    if not val and t.get("save_path") and t.get("name"):
+                        val = os.path.join(t["save_path"], t["name"])
+                    if val:
+                        norm = os.path.normcase(os.path.abspath(val))
+                        # Never block an entire top-level library root
+                        if norm not in library_roots and len(norm) > 3:
+                            active.append(norm)
             return True, active
         except Exception:
             return False, []
@@ -131,7 +141,7 @@ class MediaOrganizer:
         if not active_paths:
             return False
         norm = os.path.normcase(os.path.abspath(str(path)))
-        return any(norm == ap or norm.startswith(ap + "\\") or ap.startswith(norm + "\\") for ap in active_paths)
+        return any(norm == ap or norm.startswith(ap + "\\") for ap in active_paths)
 
     def check_video_playable(self, video_path: Path, run_ffprobe: bool = True) -> Tuple[bool, str]:
         """Fast 16-byte null-header check followed by Jellyfin ffprobe verification.
@@ -808,13 +818,32 @@ class MediaOrganizer:
 
                 elif act_type in ("MOVE_FOLDER", "RELOCATE_MANGA"):
                     dst_dir = Path(act["destination"])
-                    if not dst_dir.exists():
+                    norm_src = os.path.normcase(os.path.abspath(str(src)))
+                    norm_dst = os.path.normcase(os.path.abspath(str(dst_dir)))
+
+                    if norm_dst.startswith(norm_src + "\\"):
+                        # Moving loose files from a show folder into a Season subfolder inside itself
+                        dst_dir.mkdir(parents=True, exist_ok=True)
+                        moved_count = 0
+                        for child in list(src.iterdir()):
+                            if os.path.normcase(os.path.abspath(str(child))) == norm_dst:
+                                continue
+                            if child.is_dir() and SEASON_DIR_RE.match(child.name):
+                                continue
+                            target = dst_dir / child.name
+                            if not target.exists():
+                                shutil.move(str(child), str(target))
+                                undo_records.append({"from": str(target), "to": str(child)})
+                                moved_count += 1
+                        results.append({"id": act["id"], "ok": True, "message": f"Moved {moved_count} item(s) -> {dst_dir}"})
+                    elif not dst_dir.exists():
                         dst_dir.parent.mkdir(parents=True, exist_ok=True)
                         shutil.move(str(src), str(dst_dir))
                         undo_records.append({"from": str(dst_dir), "to": str(src)})
+                        results.append({"id": act["id"], "ok": True, "message": f"Organized -> {dst_dir}"})
                     else:
                         self._merge_move_directory(src, dst_dir, undo_records)
-                    results.append({"id": act["id"], "ok": True, "message": f"Organized -> {dst_dir}"})
+                        results.append({"id": act["id"], "ok": True, "message": f"Merged into -> {dst_dir}"})
 
             except Exception as exc:
                 results.append({"id": act["id"], "ok": False, "message": str(exc)})

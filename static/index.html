@@ -355,6 +355,7 @@
           </div>
         </div>
         <div class="stats-strip" id="secStats"></div>
+        <div class="log-box" id="secApplyLog" style="margin-bottom:12px;"></div>
         <div id="secTableWrap"></div>
       </div>
     </section>
@@ -391,6 +392,7 @@
           </div>
         </div>
         <div class="stats-strip" id="mediaStats"></div>
+        <div class="log-box" id="mediaApplyLog" style="margin-bottom:12px;"></div>
         <div id="mediaTableWrap"></div>
       </div>
     </section>
@@ -646,16 +648,39 @@
     }
 
     async function applySelectedSecurity() {
-      const checked = [...document.querySelectorAll('.sec-chk:checked')].map(cb => currentSecFindings[Number(cb.dataset.idx)]);
+      const checkedEls = [...document.querySelectorAll('.sec-chk:checked')];
+      const checked = checkedEls.map(cb => currentSecFindings[Number(cb.dataset.idx)]);
       if (!checked.length) { showToast('No security items selected.'); return; }
       if (!confirm(`Apply quarantine / disable action to ${checked.length} selected item(s)? (Quarantined items can be restored from the Quarantine Vault.)`)) return;
-      const res = await api('/api/security/action', 'POST', { items: checked });
-      const okCount = (res.results || []).filter(r => r.ok).length;
-      const failMsgs = (res.results || []).filter(r => !r.ok).map(r => `${r.name}: ${r.error}`);
-      showToast(`Completed ${okCount}/${checked.length} action(s).` + (failMsgs.length ? ' Some needed Admin rights.' : ''));
-      if (failMsgs.length) alert('Some items could not be modified:\n\n' + failMsgs.join('\n'));
-      loadQuarantineAndHistory();
-      refreshStatus();
+      const logEl = document.getElementById('secApplyLog');
+      logEl.classList.add('visible');
+      logEl.textContent = `Applying actions to ${checked.length} selected security item(s)...`;
+      try {
+        const res = await api('/api/security/action', 'POST', { items: checked });
+        const results = res.results || [];
+        const okCount = results.filter(r => r.ok).length;
+        const failCount = results.length - okCount;
+        logEl.textContent = results.map(r => r.ok
+          ? `[OK] ${r.name}: ${r.message || 'Quarantined / Disabled'}`
+          : `[FAILED] ${r.name}: ${r.error || 'Unknown error'}`
+        ).join('\n');
+        checkedEls.forEach(cb => {
+          const idx = Number(cb.dataset.idx);
+          const item = currentSecFindings[idx];
+          const match = results.find(r => r.id === item.id);
+          if (match && match.ok) {
+            cb.checked = false;
+            cb.disabled = true;
+            cb.closest('tr').style.opacity = '0.45';
+          }
+        });
+        showToast(failCount ? `Done: ${okCount} succeeded, ${failCount} failed (see log above).` : `Successfully applied ${okCount} security action(s)!`);
+        loadQuarantineAndHistory();
+        refreshStatus();
+      } catch (e) {
+        logEl.textContent = 'Request failed: ' + e.message;
+        showToast('Error: ' + e.message);
+      }
     }
 
     async function startMediaPreview() {
@@ -729,16 +754,41 @@
 
     async function applySelectedMedia() {
       if (!currentMediaPlan) return;
-      const ids = [...document.querySelectorAll('.media-chk:checked')].map(c => c.value);
+      const checkedEls = [...document.querySelectorAll('.media-chk:checked')];
+      const ids = checkedEls.map(c => c.value);
       if (!ids.length) { showToast('No media changes selected.'); return; }
       if (!confirm(`Apply ${ids.length} approved media change(s)? Subtitles & audio are safeguarded, and moves can be undone.`)) return;
-      const res = await api('/api/media/apply', 'POST', { plan_id: currentMediaPlan.id, action_ids: ids });
-      if (res.ok) {
-        showToast(`Applied ${res.applied_count} change(s), reclaimed ${res.reclaimed_human}.`);
-        refreshStatus();
-        loadQuarantineAndHistory();
-      } else {
-        showToast('Error: ' + (res.error || 'Failed'));
+      const logEl = document.getElementById('mediaApplyLog');
+      logEl.classList.add('visible');
+      logEl.textContent = `Applying ${ids.length} approved change(s)...`;
+      try {
+        const res = await api('/api/media/apply', 'POST', { plan_id: currentMediaPlan.id, action_ids: ids });
+        if (res.ok) {
+          const results = res.results || [];
+          logEl.textContent = results.map(r => r.ok
+            ? `[OK] ${r.message}`
+            : `[FAILED] ${r.message || r.error || 'Unknown error'}`
+          ).join('\n') + `\n\nSummary: ${res.applied_count} applied, ${res.failed_count} failed, ${res.reclaimed_human} reclaimed.`;
+          checkedEls.forEach(cb => {
+            const match = results.find(r => r.id === cb.value);
+            if (match && match.ok) {
+              cb.checked = false;
+              cb.disabled = true;
+              cb.closest('tr').style.opacity = '0.45';
+            }
+          });
+          showToast(res.failed_count
+            ? `Applied ${res.applied_count}, failed ${res.failed_count} (see log above).`
+            : `Applied ${res.applied_count} change(s), reclaimed ${res.reclaimed_human}!`);
+          refreshStatus();
+          loadQuarantineAndHistory();
+        } else {
+          logEl.textContent = 'Error: ' + (res.error || 'Failed');
+          showToast('Error: ' + (res.error || 'Failed'));
+        }
+      } catch (e) {
+        logEl.textContent = 'Request failed: ' + e.message;
+        showToast('Request failed: ' + e.message);
       }
     }
 

@@ -464,6 +464,7 @@ foreach ($rp in $regPaths) {
             $val = [string]$p.Value
             $exe = ''
             if ($val -match '^"([^"]+)"') { $exe = $matches[1] }
+            elseif ($val -match '(?i)^([A-Za-z]:\\[^"\r\n]*?\.(exe|bat|cmd|ps1|vbs|msi|com|scr))') { $exe = $matches[1] }
             elseif ($val -match '^([^\s]+)') { $exe = $matches[1] }
             $exe = [Environment]::ExpandEnvironmentVariables($exe)
             $sig = 'Unknown'; $signer = ''
