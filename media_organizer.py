@@ -348,6 +348,8 @@ class MediaOrganizer:
                             pass
 
                 for fname in filenames:
+                    if fname.startswith("00_lg_canary_"):
+                        continue
                     fpath = dp / fname
                     ext = fpath.suffix.lower()
 

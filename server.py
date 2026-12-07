@@ -26,6 +26,12 @@ STATIC_DIR = BASE_DIR / "static"
 sys.path.insert(0, str(BASE_DIR))
 from ai_engine import LocalAIEngine
 from media_organizer import MediaOrganizer
+from ransomware_canary import (
+    RansomwareCanary,
+    resume_process_pid,
+    suspend_process_pid,
+    terminate_process_pid,
+)
 from realtime_shield import RealTimeShield
 from scan_file_cli import install_context_menu, is_context_menu_installed, uninstall_context_menu
 from security_scanner import SecurityScanner
@@ -123,7 +129,8 @@ CONFIG = load_config()
 AI = LocalAIEngine(CONFIG)
 INTEL = ThreatIntelDB(CONFIG)
 SECURITY = SecurityScanner(CONFIG, AI, threat_intel=INTEL)
-SHIELD = RealTimeShield(CONFIG, SECURITY)
+CANARY = RansomwareCanary(CONFIG)
+SHIELD = RealTimeShield(CONFIG, SECURITY, canary=CANARY)
 MEDIA = MediaOrganizer(CONFIG, AI)
 JOBS = JobManager()
 
@@ -191,6 +198,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 "defender": SECURITY.get_defender_status(),
                 "policies": INTEL.get_policy_summary(),
                 "shield": SHIELD.get_status(),
+                "canary": CANARY.get_status(),
                 "context_menu_installed": is_context_menu_installed(),
                 "drives": get_drive_stats(CONFIG),
                 "media_libraries": CONFIG.get("media_libraries", {}),
@@ -211,6 +219,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if path == "/api/shield/alerts":
             self._send_json({
                 "status": SHIELD.get_status(),
+                "canary": CANARY.get_status(),
                 "alerts": SHIELD.list_alerts(),
             })
             return
@@ -363,6 +372,39 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 run_defender=True,
             )
             self._send_json({"job_id": job_id})
+            return
+
+        if path == "/api/canary/deploy":
+            self._send_json({**CANARY.deploy_canaries(), "canary": CANARY.get_status()})
+            return
+
+        if path == "/api/canary/remove":
+            self._send_json({**CANARY.remove_canaries(), "canary": CANARY.get_status()})
+            return
+
+        if path == "/api/canary/auto-suspend":
+            res = CANARY.set_auto_suspend(bool(body.get("enabled", False)))
+            self._send_json({**res, "canary": CANARY.get_status()})
+            return
+
+        if path == "/api/canary/drill":
+            res = CANARY.run_safe_drill()
+            if res.get("ok") and res.get("event"):
+                SHIELD.record_alert(res["event"], notify=True)
+            self._send_json({**res, "canary": CANARY.get_status()})
+            return
+
+        if path == "/api/canary/process-action":
+            pid = int(body.get("pid", 0))
+            action = str(body.get("action", "suspend"))
+            if action == "suspend":
+                self._send_json(suspend_process_pid(pid))
+            elif action == "resume":
+                self._send_json(resume_process_pid(pid))
+            elif action == "terminate":
+                self._send_json(terminate_process_pid(pid))
+            else:
+                self._send_json({"ok": False, "error": f"Unknown process action: {action}"}, 400)
             return
 
         if path == "/api/system/context-menu":

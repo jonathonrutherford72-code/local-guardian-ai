@@ -21,6 +21,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from ransomware_canary import RansomwareCanary
+
 BASE_DIR = Path(__file__).resolve().parent
 
 
@@ -57,10 +59,11 @@ def send_windows_notification(title: str, message: str) -> None:
 
 
 class RealTimeShield:
-    def __init__(self, config: Dict[str, Any], security_scanner: Any):
+    def __init__(self, config: Dict[str, Any], security_scanner: Any, canary: Optional[RansomwareCanary] = None):
         self.config = config
         self.security = security_scanner
         self.intel = security_scanner.intel
+        self.canary = canary or RansomwareCanary(config)
         self._lock = threading.Lock()
         self._running = False
         self._stop_event = threading.Event()
@@ -149,6 +152,10 @@ class RealTimeShield:
         watched_exts = {e.lower() for e in self.intel.rules_data.get("watched_extensions_realtime", [])}
         roots = self.get_watched_paths()
 
+        # Ensure Ransomware Canary decoys are deployed when Shield starts
+        if not self.canary.deployed_canaries:
+            self.canary.deploy_canaries()
+
         # Build baseline snapshot so pre-existing files don't trigger alerts on startup
         self._baseline.clear()
         for f in self._iter_watched_files(roots, watched_exts):
@@ -158,14 +165,30 @@ class RealTimeShield:
             except Exception:
                 pass
 
+        tick = 0
         while not self._stop_event.is_set():
-            self._stop_event.wait(4.0)
+            self._stop_event.wait(1.5)
             if self._stop_event.is_set():
                 break
+            tick += 1
             try:
-                self._sweep(roots, watched_exts)
+                # Ultra-fast 1.5s Ransomware Canary integrity check
+                canary_events = self.canary.check_integrity()
+                for ev in canary_events:
+                    with self._lock:
+                        self.alerts.insert(0, ev)
+                        self._save_alerts()
+                    send_windows_notification(
+                        "CRITICAL: RANSOMWARE CANARY TRIPPED!",
+                        f"{ev['verdict']} in {Path(ev['folder']).name}. Open Local Guardian AI immediately!",
+                    )
             except Exception:
                 pass
+            if tick % 3 == 0:
+                try:
+                    self._sweep(roots, watched_exts)
+                except Exception:
+                    pass
 
     def _sweep(self, roots: List[Path], watched_exts: set) -> None:
         media_roots = {
@@ -261,6 +284,16 @@ class RealTimeShield:
     def list_alerts(self) -> List[Dict[str, Any]]:
         with self._lock:
             return list(self.alerts)
+
+    def record_alert(self, alert: Dict[str, Any], notify: bool = True) -> None:
+        with self._lock:
+            self.alerts.insert(0, alert)
+            self._save_alerts()
+        if notify:
+            send_windows_notification(
+                alert.get("name", "Local Guardian Shield Alert"),
+                alert.get("verdict", "Open Local Guardian AI to inspect."),
+            )
 
     def dismiss_alert(self, alert_id: str, new_status: str = "dismissed") -> Dict[str, Any]:
         with self._lock:

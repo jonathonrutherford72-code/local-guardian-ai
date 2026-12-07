@@ -34,7 +34,10 @@ Running a self-hosted home media hub (such as **Jellyfin**, **Plex**, or **VLC**
   - **2,000+ Active Online Malware Domains** (`Malware-Filter URLhaus Online`)
   - **Behavioral Policy Rules** (`policies/detection_rules.json` — Encoded PowerShell, LOLBins, Defender tampering, ransomware shadow-copy deletion, credential dumping)
   - **Custom Allowlist & Blocklist** management directly from the dashboard
-- **Real-Time Folder Shield (Alert & Hold)**: Continuously monitors Downloads, `%TEMP%`, and configured media libraries for newly dropped suspicious executables/scripts, firing Windows desktop notifications and holding alerts in the dashboard for 1-click Quarantine or Allowlist.
+- **Real-Time Folder Shield & Ransomware Canary Tripwire** (`realtime_shield.py`, `ransomware_canary.py`):
+  - Places hidden, Jellyfin-safe decoy files (`00_lg_canary_*`) across Downloads, Documents, Desktop, and configured media libraries and checks their SHA-256 integrity every **1.5 seconds**.
+  - If ransomware modifies, encrypts, or renames any canary (e.g. `.locked`), immediately fires a **Critical Windows notification**, snapshots unsigned running suspect processes with **1-Click Freeze/Kill** controls, supports an optional **Auto-Suspend Emergency Brake** (`NtSuspendProcess`), includes a **Safe Ransomware Drill** button, and displays Windows **Controlled Folder Access** status.
+  - Continuously monitors watched folders for newly dropped suspicious executables/scripts in **Alert & Hold** mode.
 - **File Explorer Right-Click Integration**: Adds `"Scan with Local Guardian AI"` (`HKCU` user-scope, no Admin required) so you can scan any file on demand with policy matching, Microsoft Defender, and local AI triage.
 - **Live Network C2 Connection Audit**: Checks active outbound TCP connections against the freshly updated malicious/botnet C2 IP blocklist.
 - **Microsoft Defender Integration**: Updates Defender signatures and triggers Quick, Full, or Single-File Defender scans via `MpCmdRun.exe`.

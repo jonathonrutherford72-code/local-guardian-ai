@@ -368,6 +368,27 @@
       <div class="card">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
           <div>
+            <h2>Ransomware Canary Tripwire</h2>
+            <p class="desc" style="margin-bottom:0;">
+              Places hidden, Jellyfin-safe decoy files (<code>00_lg_canary_*</code>) across Downloads, Documents, Desktop, and Media libraries and verifies their SHA-256 integrity every <b>1.5 seconds</b>. If ransomware modifies, encrypts, or renames any decoy, it fires an immediate Critical alert, lists unsigned suspect processes, and can optionally auto-freeze them.
+            </p>
+          </div>
+          <div class="btn-row">
+            <button class="btn primary" onclick="deployCanaries()">Deploy / Repair Canaries</button>
+            <button class="btn" onclick="runCanaryDrill()">Run Safe Ransomware Drill</button>
+            <button class="btn danger" onclick="removeCanaries()">Remove Canaries</button>
+          </div>
+        </div>
+        <div class="toggle-row">
+          <label><input type="checkbox" id="chkAutoSuspend" onchange="toggleAutoSuspend()" /> Emergency Brake: Auto-suspend (freeze) unsigned high-activity suspect processes when a canary trips</label>
+        </div>
+        <div class="stats-strip" id="canaryStats"></div>
+        <div class="ai-note" id="canaryFoldersNote"></div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+          <div>
             <h2>Real-Time Folder Shield (Alert &amp; Hold)</h2>
             <p class="desc" style="margin-bottom:0;">
               Watches Downloads, Temp, and your Media libraries continuously for newly dropped executables, scripts, double-extension traps, and MalwareBazaar SHA-256 matches. Alerts via Windows Notification &amp; holds items for your 1-click Quarantine or Allowlist approval.
@@ -712,6 +733,19 @@
     async function loadShieldAndPolicies() {
       try {
         const [st, pol, sh] = await Promise.all([api('/api/status'), api('/api/policies'), api('/api/shield/alerts')]);
+        const c = sh.canary || st.canary || {};
+        const cfa = c.controlled_folder_access || {};
+        document.getElementById('chkAutoSuspend').checked = !!c.auto_suspend;
+        document.getElementById('canaryStats').innerHTML = `
+          <div class="stat-box"><div class="num" style="color:${c.active ? 'var(--ok)' : 'var(--warn)'}">${c.healthy_count || 0} / ${c.deployed_count || 0}</div><div class="lbl">Canary Decoys Armed</div></div>
+          <div class="stat-box"><div class="num">${c.folders_count || 0}</div><div class="lbl">Protected Folders</div></div>
+          <div class="stat-box"><div class="num" style="color:${(c.tripped_count||0) ? 'var(--critical)' : 'var(--ok)'}">${c.tripped_count || 0}</div><div class="lbl">Tripwires Triggered</div></div>
+          <div class="stat-box"><div class="num" style="font-size:15px;color:${cfa.enabled ? 'var(--ok)' : 'var(--warn)'}">${esc(cfa.label || 'Unknown')}</div><div class="lbl">Windows Controlled Folder Access</div></div>
+        `;
+        document.getElementById('canaryFoldersNote').textContent = (c.folders && c.folders.length)
+          ? 'Armed folders: ' + c.folders.join(' | ')
+          : 'No canary decoys deployed yet. Click "Deploy / Repair Canaries" to arm.';
+
         const s = sh.status || {};
         document.getElementById('btnShieldToggle').textContent = s.running ? 'Pause Real-Time Shield' : 'Start Real-Time Shield';
         document.getElementById('btnCtxMenu').textContent = st.context_menu_installed ? 'Remove Explorer Right-Click Menu' : 'Install Explorer Right-Click Menu';
@@ -734,12 +768,29 @@
                   <tr style="${a.status !== 'open' ? 'opacity:0.45' : ''}">
                     <td><span class="badge ${esc(a.risk_level)}">${esc(a.risk_level)}</span><div class="ai-note">${esc(a.status)}</div></td>
                     <td><b>${esc(a.name)}</b><div class="path-cell">${esc(a.path)}</div><div class="ai-note">${esc(a.detected_at)}</div></td>
-                    <td><b>${esc(a.verdict)}</b><div class="ai-note">${esc(a.explanation)}</div></td>
+                    <td>
+                      <b>${esc(a.verdict)}</b>
+                      <div class="ai-note">${esc(a.explanation)}</div>
+                      ${(a.suspect_processes && a.suspect_processes.length) ? `
+                        <div style="margin-top:8px;padding:8px;background:#0a0f1f;border:1px solid var(--border);border-radius:8px;">
+                          <div style="font-size:11px;color:var(--warn);font-weight:700;margin-bottom:4px;">UNSIGNED SUSPECT PROCESSES AT TIME OF TRIGGER:</div>
+                          ${a.suspect_processes.slice(0,5).map(p => `
+                            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px;font-size:12px;">
+                              <span><b>${esc(p.name)}</b> (PID ${p.pid}) <span style="color:var(--muted)">${esc(p.path)}</span></span>
+                              <span class="btn-row" style="gap:4px;">
+                                <button class="btn" style="padding:2px 7px;font-size:11px;" onclick="procAction(${p.pid},'suspend')">Freeze</button>
+                                <button class="btn danger" style="padding:2px 7px;font-size:11px;" onclick="procAction(${p.pid},'terminate')">Kill</button>
+                              </span>
+                            </div>
+                          `).join('')}
+                        </div>
+                      ` : ''}
+                    </td>
                     <td>
                       ${a.status === 'open' ? `
                         <div class="btn-row">
-                          <button class="btn danger" onclick="shieldAlertAction('${esc(a.id)}','quarantine')">Quarantine</button>
-                          <button class="btn success" onclick="shieldAlertAction('${esc(a.id)}','allowlist')">Trust</button>
+                          ${a.is_ransomware_canary ? '' : `<button class="btn danger" onclick="shieldAlertAction('${esc(a.id)}','quarantine')">Quarantine</button>`}
+                          ${a.is_ransomware_canary ? '' : `<button class="btn success" onclick="shieldAlertAction('${esc(a.id)}','allowlist')">Trust</button>`}
                           <button class="btn" onclick="shieldAlertAction('${esc(a.id)}','dismiss')">Dismiss</button>
                         </div>
                       ` : `<span class="ai-note">Handled</span>`}
@@ -788,6 +839,43 @@
         refreshStatus();
         loadShieldAndPolicies();
       }
+    }
+
+    async function deployCanaries() {
+      const res = await api('/api/canary/deploy', 'POST', {});
+      showToast(res.ok ? `Armed ${res.deployed_count} hidden canary decoys across ${res.folders_count} folders!` : 'Deploy failed');
+      loadShieldAndPolicies();
+    }
+
+    async function removeCanaries() {
+      if (!confirm('Remove all hidden Ransomware Canary decoy files from your folders?')) return;
+      const res = await api('/api/canary/remove', 'POST', {});
+      showToast(res.ok ? `Removed ${res.removed_count} canary decoy file(s).` : 'Failed');
+      loadShieldAndPolicies();
+    }
+
+    async function toggleAutoSuspend() {
+      const enabled = document.getElementById('chkAutoSuspend').checked;
+      const res = await api('/api/canary/auto-suspend', 'POST', { enabled });
+      showToast(res.auto_suspend ? 'Auto-Suspend Emergency Brake ENABLED.' : 'Auto-Suspend Emergency Brake disabled (Alert Only).');
+    }
+
+    async function runCanaryDrill() {
+      showToast('Running safe Ransomware Canary drill...');
+      const res = await api('/api/canary/drill', 'POST', {});
+      if (res.ok && res.triggered) {
+        showToast('SAFE DRILL PASSED! Tripwire detected tamper & automatically restored canary.');
+      } else {
+        showToast('Drill failed: ' + (res.error || 'Did not trigger'));
+      }
+      refreshStatus();
+      loadShieldAndPolicies();
+    }
+
+    async function procAction(pid, action) {
+      if (action === 'terminate' && !confirm(`Terminate process PID ${pid}?`)) return;
+      const res = await api('/api/canary/process-action', 'POST', { pid, action });
+      showToast(res.ok ? res.message : ('Failed: ' + res.error));
     }
 
     async function toggleContextMenu() {
