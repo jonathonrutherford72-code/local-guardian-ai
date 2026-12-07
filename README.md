@@ -43,7 +43,12 @@ Running a self-hosted home media hub (such as **Jellyfin**, **Plex**, or **VLC**
 - **Microsoft Defender Integration**: Updates Defender signatures and triggers Quick, Full, or Single-File Defender scans via `MpCmdRun.exe`.
 - **Safe Quarantine Vault**: Never modifies protected Windows system directories. Approved threats are moved into `quarantine/` with a `.quarantined` suffix (neutralized) and full **1-Click Restore** (including backed-up startup registry keys) or permanent delete.
 
-### 3. 100% Offline Local AI Engine (`ai_engine.py`)
+### 3. Ampchor Media Hub Bridge (`ampchor_bridge.py`)
+- Auto-detects local **Ampchor** (`Ampchor.exe`) installation, running state, and active server port.
+- Automatically allowlists Ampchor in Local Guardian Shield and protects it from the Ransomware Emergency Brake so its bundled FFmpeg/Whisper/emulator components never trigger false positives.
+- Provides 1-click **Launch Ampchor**, **Open Ampchor Web UI**, copy-ready Guardian-verified library paths, and an offline **AI AmpTV Channel Builder** that designs custom 24/7 channel lineups from your real Movies, TV, and Anime collections.
+
+### 4. 100% Offline Local AI Engine (`ai_engine.py`)
 - Connects strictly to your local **Ollama** instance (`http://127.0.0.1:11434`) — zero cloud APIs or external data uploads.
 - Supports **Qwen 3 / Qwen 3.8 / Qwen 2.5** models (default: `huihui_ai/qwen3-abliterated:8b`) with fast non-thinking JSON mode (`think: false`) for structured file classification and plain-English security triage.
 - Includes a live **Model Switcher** dropdown in the dashboard header and an offline **Ask Local AI** chat tab.

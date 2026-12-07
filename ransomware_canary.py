@@ -41,7 +41,7 @@ PROTECTED_PROCESS_NAMES = {
     "msmpeng", "mpcmdrun", "nissrv", "securityhealthservice", "securityhealthsystray",
     "shellexperiencehost", "startmenuexperiencehost", "audiodg", "spoolsv",
     "conhost", "cmd", "powershell", "pwsh", "python", "pythonw",
-    "ollama", "jellyfin", "jellyfin.windows.tray", "qbittorrent",
+    "ollama", "jellyfin", "jellyfin.windows.tray", "qbittorrent", "ampchor",
     "chrome", "msedge", "firefox", "discord", "steam", "steamwebhelper",
 }
 

@@ -25,6 +25,7 @@ STATIC_DIR = BASE_DIR / "static"
 
 sys.path.insert(0, str(BASE_DIR))
 from ai_engine import LocalAIEngine
+from ampchor_bridge import AmpchorBridge
 from media_organizer import MediaOrganizer
 from ransomware_canary import (
     RansomwareCanary,
@@ -131,6 +132,7 @@ INTEL = ThreatIntelDB(CONFIG)
 SECURITY = SecurityScanner(CONFIG, AI, threat_intel=INTEL)
 CANARY = RansomwareCanary(CONFIG)
 SHIELD = RealTimeShield(CONFIG, SECURITY, canary=CANARY)
+AMPCHOR = AmpchorBridge(CONFIG, AI, INTEL)
 MEDIA = MediaOrganizer(CONFIG, AI)
 JOBS = JobManager()
 
@@ -199,6 +201,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 "policies": INTEL.get_policy_summary(),
                 "shield": SHIELD.get_status(),
                 "canary": CANARY.get_status(),
+                "ampchor": AMPCHOR.get_status(),
                 "context_menu_installed": is_context_menu_installed(),
                 "drives": get_drive_stats(CONFIG),
                 "media_libraries": CONFIG.get("media_libraries", {}),
@@ -214,6 +217,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 "behavioral_rules": INTEL.rules_data.get("behavioral_rules", []),
                 "custom": INTEL.list_custom_policies(),
             })
+            return
+
+        if path == "/api/ampchor/status":
+            self._send_json(AMPCHOR.get_status())
             return
 
         if path == "/api/shield/alerts":
@@ -282,7 +289,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
             libs_txt = ", ".join(
                 f"{k.title()}: {v.get('path', '')}" for k, v in CONFIG.get("media_libraries", {}).items()
             )
-            ctx = f"Drives: {drive_txt}. Libraries: {libs_txt}."
+            amp = AMPCHOR.get_status()
+            amp_txt = f"Ampchor: {'Running at ' + amp['web_url'] if amp['running'] else ('Installed' if amp['installed'] else 'Not installed')}."
+            ctx = f"Drives: {drive_txt}. Libraries: {libs_txt}. {amp_txt}"
             self._send_json(AI.chat(msg, context_summary=ctx))
             return
 
@@ -407,6 +416,23 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": False, "error": f"Unknown process action: {action}"}, 400)
             return
 
+        if path == "/api/ampchor/launch":
+            self._send_json(AMPCHOR.launch_app())
+            return
+
+        if path == "/api/ampchor/allowlist":
+            self._send_json(AMPCHOR.ensure_allowlisted())
+            return
+
+        if path == "/api/ampchor/amptv-ideas":
+            theme = str(body.get("theme", "")).strip()
+            job_id = JOBS.start_job(
+                "AI AmpTV Channel Builder",
+                lambda log_cb=None: AMPCHOR.generate_amptv_channels(theme=theme),
+            )
+            self._send_json({"job_id": job_id})
+            return
+
         if path == "/api/system/context-menu":
             enable = bool(body.get("enable", True))
             res = install_context_menu() if enable else uninstall_context_menu()
@@ -491,8 +517,10 @@ def main() -> None:
     port = int(CONFIG.get("dashboard_port", 8765))
     open_browser = "--no-browser" not in sys.argv
 
-    # Ensure Ollama is awake & Real-Time Folder Shield is running
+    # Ensure Ollama is awake, Ampchor is allowlisted if present, & Real-Time Folder Shield is running
     threading.Thread(target=AI.ensure_ollama_running, daemon=True).start()
+    if AMPCHOR.find_executable():
+        AMPCHOR.ensure_allowlisted()
     SHIELD.start()
 
     server = ThreadingHTTPServer((host, port), DashboardHandler)

@@ -308,6 +308,7 @@
       <div class="pill" id="aiPill"><span class="dot warn"></span>Local AI: Checking...</div>
       <select id="modelSelect" onchange="switchModel()" style="background:var(--panel-2);color:var(--text);border:1px solid var(--border);border-radius:999px;padding:6px 12px;font-size:12px;font-weight:600;cursor:pointer;" title="Switch active local Ollama model"></select>
       <div class="pill" id="shieldPill"><span class="dot ok"></span>Shield: Checking...</div>
+      <div class="pill" id="ampPill"><span class="dot warn"></span>Ampchor: Checking...</div>
       <div class="pill" id="defPill"><span class="dot warn"></span>Defender: Checking...</div>
       <div class="pill" id="qbitPill"><span class="dot ok"></span>qBittorrent: Checking...</div>
       <button class="btn" onclick="refreshStatus()">Refresh</button>
@@ -321,6 +322,7 @@
       <button class="tab-btn active" data-tab="security">Security &amp; Malware Guardian</button>
       <button class="tab-btn" data-tab="shield">Guardian Shield &amp; Policies</button>
       <button class="tab-btn" data-tab="media">Media Library Organizer</button>
+      <button class="tab-btn" data-tab="ampchor">Ampchor Media Hub</button>
       <button class="tab-btn" data-tab="quarantine">Quarantine &amp; Undo History</button>
       <button class="tab-btn" data-tab="chat">Ask Local AI</button>
     </div>
@@ -488,6 +490,44 @@
       </div>
     </section>
 
+    <!-- TAB 2B: AMPCHOR MEDIA HUB -->
+    <section id="tab-ampchor" class="tab-panel">
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+          <div>
+            <h2>Ampchor Media Hub Integration</h2>
+            <p class="desc" style="margin-bottom:0;">
+              Connects your <b>Ampchor</b> streaming hub with <b>Local Guardian AI</b> — auto-allowlisting Ampchor in Guardian Shield, verifying &amp; organizing your media folders before Ampchor indexes them, and using your offline AI to build custom 24/7 <b>AmpTV</b> channels.
+            </p>
+          </div>
+          <div class="btn-row">
+            <button class="btn primary" id="btnAmpLaunch" onclick="launchAmpchor()">Launch Ampchor</button>
+            <button class="btn" id="btnAmpWeb" onclick="openAmpchorWeb()">Open Ampchor Web UI</button>
+            <button class="btn success" onclick="allowlistAmpchor()">Allowlist in Shield</button>
+          </div>
+        </div>
+        <div class="stats-strip" id="ampStats" style="margin-top:14px;"></div>
+        <div class="ai-note" id="ampPathNote"></div>
+      </div>
+
+      <div class="card">
+        <h2>Guardian-Verified Libraries Ready for Ampchor</h2>
+        <p class="desc">Click <b>Copy Path</b> to add these clean, <code>ffprobe</code>-verified, Canary-protected libraries directly inside Ampchor (Movies, TV, Anime, Music).</p>
+        <div id="ampLibsWrap"></div>
+      </div>
+
+      <div class="card">
+        <h2>Local AI AmpTV Channel Builder</h2>
+        <p class="desc">Let your offline Local AI scan the real titles in your Movies, TV, and Anime libraries and design custom 24/7 AmpTV channel lineups for Ampchor.</p>
+        <div class="chat-input-row">
+          <input type="text" id="amptvTheme" placeholder="Optional mood/theme (e.g., Late-Night Sci-Fi &amp; Anime, Comedy Marathon, Action Weekend)..." />
+          <button class="btn primary" id="btnAmpTv" onclick="generateAmpTv()">Generate AmpTV Channels</button>
+        </div>
+        <div class="log-box" id="amptvLog"></div>
+        <div id="amptvResult" class="msg ai" style="display:none;max-width:100%;margin-top:12px;"></div>
+      </div>
+    </section>
+
     <!-- TAB 3: QUARANTINE & HISTORY -->
     <section id="tab-quarantine" class="tab-panel">
       <div class="card">
@@ -536,6 +576,7 @@
         document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
         if (btn.dataset.tab === 'quarantine') loadQuarantineAndHistory();
         if (btn.dataset.tab === 'shield') loadShieldAndPolicies();
+        if (btn.dataset.tab === 'ampchor') loadAmpchorStatus();
       });
     });
 
@@ -603,6 +644,17 @@
           sp.innerHTML = `<span class="dot ${oa ? 'bad' : 'ok'}"></span>Shield: Active${oa ? ' (' + oa + ' alert)' : ''}`;
         } else {
           sp.innerHTML = `<span class="dot warn"></span>Shield: Paused`;
+        }
+
+        const amp = s.ampchor || {};
+        window._ampchorWebUrl = amp.web_url || 'http://127.0.0.1:3000';
+        const ap = document.getElementById('ampPill');
+        if (amp.running) {
+          ap.innerHTML = `<span class="dot ok"></span>Ampchor: Running`;
+        } else if (amp.installed) {
+          ap.innerHTML = `<span class="dot warn"></span>Ampchor: Ready`;
+        } else {
+          ap.innerHTML = `<span class="dot bad"></span>Ampchor: Not Installed`;
         }
 
         const qbitPill = document.getElementById('qbitPill');
@@ -876,6 +928,80 @@
       if (action === 'terminate' && !confirm(`Terminate process PID ${pid}?`)) return;
       const res = await api('/api/canary/process-action', 'POST', { pid, action });
       showToast(res.ok ? res.message : ('Failed: ' + res.error));
+    }
+
+    async function loadAmpchorStatus() {
+      try {
+        const a = await api('/api/ampchor/status');
+        window._ampchorWebUrl = a.web_url || 'http://127.0.0.1:3000';
+        document.getElementById('ampStats').innerHTML = `
+          <div class="stat-box"><div class="num" style="color:${a.installed ? 'var(--ok)' : 'var(--warn)'}">${a.installed ? 'INSTALLED' : 'MISSING'}</div><div class="lbl">Ampchor App</div></div>
+          <div class="stat-box"><div class="num" style="color:${a.running ? 'var(--ok)' : 'var(--warn)'}">${a.running ? 'RUNNING' : 'STOPPED'}</div><div class="lbl">Server Status</div></div>
+          <div class="stat-box"><div class="num" style="font-size:15px;">${esc((a.ports && a.ports.length) ? a.ports.join(', ') : (a.web_url || '3000'))}</div><div class="lbl">Local Port / URL</div></div>
+          <div class="stat-box"><div class="num" style="color:${a.allowlisted ? 'var(--ok)' : 'var(--warn)'}">${a.allowlisted ? 'TRUSTED' : 'NOT YET'}</div><div class="lbl">Guardian Shield Allowlist</div></div>
+        `;
+        document.getElementById('ampPathNote').textContent = a.exe_path
+          ? 'Detected executable: ' + a.exe_path
+          : 'Ampchor.exe not detected yet — install Ampchor and click Refresh.';
+
+        const libs = a.libraries || [];
+        document.getElementById('ampLibsWrap').innerHTML = libs.length ? `
+          <table>
+            <thead><tr><th>Ampchor Type</th><th>Library Path</th><th>Items</th><th>Copy</th></tr></thead>
+            <tbody>
+              ${libs.map(l => `
+                <tr>
+                  <td><span class="badge MOVE_FOLDER">${esc(l.ampchor_type)}</span></td>
+                  <td class="path-cell">${esc(l.path)}</td>
+                  <td>${l.exists ? (l.top_level_items + ' item(s)') : '<span style="color:var(--warn)">Folder missing</span>'}</td>
+                  <td><button class="btn" onclick="copyText('${esc(l.path).replace(/\\\\/g,'\\\\\\\\')}')">Copy Path</button></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        ` : `<div class="empty-state">No media libraries configured in config.json.</div>`;
+      } catch (e) {
+        showToast('Failed to load Ampchor status: ' + e.message);
+      }
+    }
+
+    function copyText(txt) {
+      navigator.clipboard.writeText(txt).then(() => showToast('Copied: ' + txt)).catch(() => showToast(txt));
+    }
+
+    async function launchAmpchor() {
+      const res = await api('/api/ampchor/launch', 'POST', {});
+      showToast(res.ok ? 'Launching Ampchor...' : ('Launch failed: ' + res.error));
+      setTimeout(() => { refreshStatus(); loadAmpchorStatus(); }, 3500);
+    }
+
+    function openAmpchorWeb() {
+      window.open(window._ampchorWebUrl || 'http://127.0.0.1:3000', '_blank');
+    }
+
+    async function allowlistAmpchor() {
+      const res = await api('/api/ampchor/allowlist', 'POST', {});
+      showToast(res.ok ? ('Allowlisted Ampchor: ' + res.allowlisted_path) : ('Failed: ' + res.error));
+      loadAmpchorStatus();
+    }
+
+    async function generateAmpTv() {
+      const theme = document.getElementById('amptvTheme').value.trim();
+      const logEl = document.getElementById('amptvLog');
+      const resEl = document.getElementById('amptvResult');
+      resEl.style.display = 'none';
+      document.getElementById('btnAmpTv').disabled = true;
+      const job = await api('/api/ampchor/amptv-ideas', 'POST', { theme });
+      pollJob(job.job_id, logEl, j => {
+        document.getElementById('btnAmpTv').disabled = false;
+        if (j.status === 'done' && j.result && j.result.ok) {
+          resEl.textContent = j.result.channels_plan;
+          resEl.style.display = 'block';
+          showToast('AmpTV channel lineups generated locally!');
+        } else {
+          showToast('AmpTV generation failed: ' + ((j.result && j.result.channels_plan) || j.error || 'AI offline'));
+        }
+      });
     }
 
     async function toggleContextMenu() {
