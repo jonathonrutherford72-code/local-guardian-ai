@@ -43,13 +43,15 @@ def install_context_menu() -> dict:
     python_exe = sys.executable
     script_path = str(BASE_DIR / "scan_file_cli.py")
     cmd = f'"{python_exe}" "{script_path}" "%1"'
+    ico_path = BASE_DIR / "static" / "favicon.ico"
+    icon_val = str(ico_path) if ico_path.exists() else r"C:\Windows\System32\imageres.dll,102"
     try:
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, MENU_KEY_PATH) as k:
             winreg.SetValueEx(k, "", 0, winreg.REG_SZ, "Scan with Local Guardian AI")
-            winreg.SetValueEx(k, "Icon", 0, winreg.REG_SZ, r"C:\Windows\System32\imageres.dll,102")
+            winreg.SetValueEx(k, "Icon", 0, winreg.REG_SZ, icon_val)
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, MENU_CMD_PATH) as ck:
             winreg.SetValueEx(ck, "", 0, winreg.REG_SZ, cmd)
-        return {"ok": True, "installed": True, "command": cmd}
+        return {"ok": True, "installed": True, "command": cmd, "icon": icon_val}
     except Exception as exc:
         return {"ok": False, "installed": False, "error": str(exc)}
 

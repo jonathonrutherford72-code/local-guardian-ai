@@ -97,14 +97,23 @@ Running a self-hosted home media hub (such as **Jellyfin**, **Plex**, or **VLC**
 
 ```text
 ├── ai_engine.py          # Local Ollama HTTP client (JSON triage, naming, offline chat)
-├── security_scanner.py   # Defender CLI integration, threat hunter, persistence audit, quarantine vault
-├── media_organizer.py    # Playability verification (ffprobe), subtitle safeguards, Jellyfin organizer, undo
+├── threat_intel.py       # Auto-updating local SQLite Threat DB (69k+ hashes/IPs/domains + allow/blocklist)
+├── security_scanner.py   # Defender CLI integration, threat hunter, persistence & C2 network audit, quarantine
+├── realtime_shield.py    # Real-Time Folder Shield (Alert & Hold) + native Windows notifications
+├── ransomware_canary.py  # 1.5s hidden Ransomware Canary Tripwire, safe drill, & process freeze/kill
+├── scan_file_cli.py      # File Explorer right-click scanner CLI & HKCU menu installer
+├── media_organizer.py    # Playability verification (ffprobe), subtitle safeguards, Jellyfin/Ampchor organizer, undo
+├── services_manager.py   # Extensible Media Hub & companion services manager (Ampchor, Jellyfin, custom apps)
 ├── server.py             # Stdlib ThreadingHTTPServer REST API + background job runner (127.0.0.1:8765)
+├── policies/
+│   └── detection_rules.json  # Updatable behavioral detection rules (LG-001 to LG-010)
 ├── static/
-│   └── index.html        # Dark-mode local web dashboard with live model switcher
+│   ├── index.html        # Dark-mode local web dashboard with unified status-dot dropdowns
+│   ├── logo.png          # Custom Local Guardian AI brand emblem
+│   └── favicon.ico       # Multi-resolution Windows app, taskbar & browser icon
 ├── launch_dashboard.bat  # One-click Windows launcher (starts Ollama + dashboard)
 ├── config.example.json   # Portable template config (copy to config.json; gitignored)
-├── .gitignore            # Keeps personal config.json, quarantine/, and reports/ out of Git
+├── .gitignore            # Keeps personal config.json, threat_db/, quarantine/, and reports/ out of Git
 └── LICENSE               # MIT License
 ```
 

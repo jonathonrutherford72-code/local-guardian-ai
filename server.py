@@ -3,13 +3,11 @@ Local Guardian AI — Local Web Dashboard & API Server.
 Runs strictly on 127.0.0.1:8765 using Python standard library only.
 """
 
-import ctypes
 import json
 import os
 import shutil
 import sys
 import threading
-import time
 import uuid
 import webbrowser
 from datetime import datetime
@@ -179,6 +177,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
         if path == "/" or path == "/index.html":
             self._send_file(STATIC_DIR / "index.html", "text/html; charset=utf-8")
+            return
+
+        if path == "/favicon.ico" or path == "/static/favicon.ico":
+            self._send_file(STATIC_DIR / "favicon.ico", "image/x-icon")
+            return
+
+        if path == "/static/logo.png":
+            self._send_file(STATIC_DIR / "logo.png", "image/png")
             return
 
         if path == "/api/status":

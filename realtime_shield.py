@@ -34,11 +34,17 @@ def send_windows_notification(title: str, message: str) -> None:
     """Fires a non-blocking native Windows notification balloon without external packages."""
     safe_title = title.replace("'", "''")[:80]
     safe_msg = message.replace("'", "''")[:200]
+    ico_file = BASE_DIR / "static" / "favicon.ico"
+    icon_expr = (
+        f"New-Object System.Drawing.Icon('{str(ico_file).replace(chr(39), chr(39)+chr(39))}')"
+        if ico_file.exists()
+        else "[System.Drawing.SystemIcons]::Shield"
+    )
     ps = (
         "Add-Type -AssemblyName System.Windows.Forms; "
         "Add-Type -AssemblyName System.Drawing; "
         "$n = New-Object System.Windows.Forms.NotifyIcon; "
-        "$n.Icon = [System.Drawing.SystemIcons]::Shield; "
+        f"$n.Icon = {icon_expr}; "
         "$n.BalloonTipIcon = [System.Windows.Forms.ToolTipIcon]::Warning; "
         f"$n.BalloonTipTitle = '{safe_title}'; "
         f"$n.BalloonTipText = '{safe_msg}'; "

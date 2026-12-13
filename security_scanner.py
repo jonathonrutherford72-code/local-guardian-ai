@@ -39,16 +39,6 @@ MEDIA_FAKE_PRE_EXTS = {
 
 SCRIPT_EXTS = {".bat", ".cmd", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".ps1", ".psm1", ".hta", ".reg"}
 
-SUSPICIOUS_SCRIPT_PATTERNS = [
-    (r"(?i)-enc(odedcommand)?\s+[A-Za-z0-9+/=]{20,}", "Encoded PowerShell payload"),
-    (r"(?i)\b(iex|invoke-expression)\b", "Dynamic code execution (IEX)"),
-    (r"(?i)(downloadstring|downloadfile|invoke-webrequest|curl\.exe|wget|bitsadmin|certutil\s+-urlcache)", "Remote payload downloader"),
-    (r"(?i)(wscript\.shell|shell\.application|mshta|regsvr32|rundll32)", "Script/LOLBin execution"),
-    (r"(?i)(-windowstyle\s+hidden|-w\s+hidden|-nop\b|-ep\s+bypass|executionpolicy\s+bypass)", "Hidden/bypass execution flags"),
-    (r"(?i)(currentversion\\run|schtasks\s+/create|add-mppreference\s+-exclusion)", "Persistence or Defender tamper attempt"),
-    (r"(?i)(frombase64string|\[convert\]::frombase64)", "Base64 obfuscated payload"),
-]
-
 CRITICAL_SYSTEM_PREFIXES = (
     "c:\\windows\\",
     "c:\\program files\\windows defender",
