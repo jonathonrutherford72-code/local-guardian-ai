@@ -27,6 +27,12 @@ Running a self-hosted home media hub (such as **Jellyfin**, **Plex**, or **VLC**
 - **Junk Cleanup**: Detects abandoned `.part`/`.!qB` files, empty `.trickplay` directories, and stray `.nfo`/`.url`/`Read Me.txt` spam.
 - **1-Click Undo History**: Logs every approved move batch to `reports/media_history.json` so any organization batch can be rolled back with one click.
 
+### 1B. Hardware-Accelerated Media Compressor (`media_compressor.py`)
+- **Auto-Detects FFmpeg & Hardware Encoders**: Automatically finds FFmpeg/FFprobe (Ampchor, Jellyfin, or `PATH`) and enables GPU/CPU presets (`hevc_amf` for AMD, `hevc_nvenc` for NVIDIA, `hevc_qsv` for Intel, `libx265`, and `libsvtav1` for max-savings AV1).
+- **Smart Space-Hog Scanner**: Parallel `ffprobe` scan identifies bloated H.264, AVI, MPEG-4, and high-bitrate files sorted by largest estimated GB savings (skipping already-compact HEVC/AV1 files and active qBittorrent transfers).
+- **Lossless Stream Preservation**: Copies **all** audio tracks (Dual Audio), embedded subtitles, fonts, and chapters untouched (`-map 0 -c:a copy -c:s copy -c:t copy`).
+- **Safe Verification & Savings Guard**: Encodes to a temporary `.lg_compressing.mkv` first, verifies playability and duration with `ffprobe`, discards the encode if <10% space was saved, and lets you choose between moving verified originals to Windows Recycle Bin or deleting immediately.
+
 ### 2. Local Guardian Shield & Auto-Updating Threat Policies (`threat_intel.py`, `security_scanner.py`, `realtime_shield.py`, `scan_file_cli.py`)
 - **Pre-Scan Threat Policy Auto-Updater**: Automatically refreshes a local SQLite Threat Intelligence Database (`threat_db/policies.sqlite`) before every scan from live open-source feeds:
   - **50,000+ Malware SHA-256 hashes** (`romainmarcoux/malicious-hash`)
@@ -103,6 +109,7 @@ Running a self-hosted home media hub (such as **Jellyfin**, **Plex**, or **VLC**
 ├── ransomware_canary.py  # 1.5s hidden Ransomware Canary Tripwire, safe drill, & process freeze/kill
 ├── scan_file_cli.py      # File Explorer right-click scanner CLI & HKCU menu installer
 ├── media_organizer.py    # Playability verification (ffprobe), subtitle safeguards, Jellyfin/Ampchor organizer, undo
+├── media_compressor.py   # FFmpeg GPU/CPU video compressor (AMD AMF/NVENC/QSV HEVC & SVT-AV1) with ffprobe verification
 ├── services_manager.py   # Extensible Media Hub & companion services manager (Ampchor, Jellyfin, custom apps)
 ├── server.py             # Stdlib ThreadingHTTPServer REST API + background job runner (127.0.0.1:8765)
 ├── policies/

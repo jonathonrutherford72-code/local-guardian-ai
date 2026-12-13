@@ -89,7 +89,7 @@ class MediaOrganizer:
     def __init__(self, config: Dict[str, Any], ai_engine: Any):
         self.config = config
         self.ai = ai_engine
-        self.ffprobe = Path(config.get("ffprobe_path", r"C:\Program Files\Jellyfin\Server\ffprobe.exe"))
+        self.ffprobe = self._detect_ffprobe(config)
         self.qbit_api = config.get("qbittorrent_api", "http://127.0.0.1:8080/api/v2/torrents/info")
         self.sub_exts: Set[str] = {e.lower() for e in config.get("protected_subtitle_exts", [])}
         self.audio_exts: Set[str] = {e.lower() for e in config.get("protected_audio_exts", [])}
@@ -106,6 +106,23 @@ class MediaOrganizer:
         self.subtitle_archive = Path(
             config.get("media_libraries", {}).get("movies", {}).get("subtitle_archive_path", default_sub_archive)
         )
+
+    def _detect_ffprobe(self, config: Dict[str, Any]) -> Path:
+        candidates = []
+        cfg_fp = config.get("ffprobe_path", "").strip()
+        if cfg_fp:
+            candidates.append(Path(os.path.expandvars(cfg_fp)))
+        local_app = os.environ.get("LOCALAPPDATA", "")
+        if local_app:
+            candidates.append(Path(local_app) / "Programs" / "Ampchor" / "resources" / "ffmpeg-libs" / "win32" / "bin" / "ffprobe.exe")
+        candidates.append(Path(r"C:\Program Files\Jellyfin\Server\ffprobe.exe"))
+        which_fp = shutil.which("ffprobe")
+        if which_fp:
+            candidates.append(Path(which_fp))
+        for c in candidates:
+            if c.exists() and c.is_file():
+                return c
+        return Path(os.path.expandvars(cfg_fp or r"C:\Program Files\Jellyfin\Server\ffprobe.exe"))
 
     # ------------------------------------------------------------------
     # Safety Checks: qBittorrent, Playability (Null-Header + ffprobe)

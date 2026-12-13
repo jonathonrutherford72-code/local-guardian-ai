@@ -23,6 +23,7 @@ STATIC_DIR = BASE_DIR / "static"
 
 sys.path.insert(0, str(BASE_DIR))
 from ai_engine import LocalAIEngine
+from media_compressor import MediaCompressor
 from media_organizer import MediaOrganizer
 from ransomware_canary import (
     RansomwareCanary,
@@ -132,6 +133,7 @@ CANARY = RansomwareCanary(CONFIG)
 SHIELD = RealTimeShield(CONFIG, SECURITY, canary=CANARY)
 SERVICES = ServicesManager(CONFIG, CONFIG_PATH, AI, INTEL)
 MEDIA = MediaOrganizer(CONFIG, AI)
+COMPRESSOR = MediaCompressor(CONFIG, MEDIA)
 JOBS = JobManager()
 
 
@@ -234,6 +236,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
         if path == "/api/services":
             self._send_json(SERVICES.get_all_status())
+            return
+
+        if path == "/api/compress/status":
+            self._send_json(COMPRESSOR.get_status())
             return
 
         if path == "/api/ampchor/status":
@@ -561,6 +567,33 @@ class DashboardHandler(BaseHTTPRequestHandler):
             batch_id = str(body.get("batch_id", ""))
             res = MEDIA.undo_move_batch(batch_id)
             self._send_json(res)
+            return
+
+        if path == "/api/compress/scan":
+            libraries = body.get("libraries", ["movies", "tv", "anime"])
+            preset_id = str(body.get("preset_id", "hevc_amf_balanced"))
+            min_size_mb = int(body.get("min_size_mb", 300))
+            hevc_over_mbps = float(body.get("hevc_over_mbps", 8.0))
+            job_id = JOBS.start_job(
+                "Media Compression Scan",
+                COMPRESSOR.scan_candidates,
+                libraries=libraries,
+                preset_id=preset_id,
+                min_size_mb=min_size_mb,
+                hevc_over_mbps=hevc_over_mbps,
+            )
+            self._send_json({"job_id": job_id})
+            return
+
+        if path == "/api/compress/start":
+            files = body.get("files", [])
+            preset_id = str(body.get("preset_id", "hevc_amf_balanced"))
+            replace_mode = str(body.get("replace_mode", "recycle"))
+            self._send_json(COMPRESSOR.start_compression_queue(files, preset_id=preset_id, replace_mode=replace_mode))
+            return
+
+        if path == "/api/compress/stop":
+            self._send_json(COMPRESSOR.stop_queue())
             return
 
         self.send_error(404)

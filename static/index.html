@@ -474,6 +474,7 @@
       <button class="tab-btn active" data-tab="security">Security &amp; Malware Guardian</button>
       <button class="tab-btn" data-tab="shield">Guardian Shield &amp; Policies</button>
       <button class="tab-btn" data-tab="media">Media Library Organizer</button>
+      <button class="tab-btn" data-tab="compress">Media Compressor</button>
       <button class="tab-btn" data-tab="ampchor">Media Hub Services</button>
       <button class="tab-btn" data-tab="quarantine">Quarantine &amp; Undo History</button>
       <button class="tab-btn" data-tab="chat">Ask Local AI</button>
@@ -642,6 +643,59 @@
       </div>
     </section>
 
+    <!-- TAB 2A: MEDIA COMPRESSOR -->
+    <section id="tab-compress" class="tab-panel">
+      <div class="card">
+        <h2>FFmpeg Hardware-Accelerated Media Compressor</h2>
+        <p class="desc">
+          Finds bulky H.264 / AVI / high-bitrate video files across your media drives and shrinks them to <b>HEVC (AMD RX 580 GPU)</b> or <b>AV1 (SVT-AV1)</b> while preserving <b>every Dual Audio track, subtitle, font, and chapter</b> (<code>-map 0 -c:a copy -c:s copy -c:t copy</code>). Every encode writes to a temporary file first, verifies playability &amp; duration with <code>ffprobe</code>, and automatically keeps the original if less than 10% space is saved.
+        </p>
+        <div class="stats-strip" id="cmpEngineStats"></div>
+        <div class="toggle-row">
+          <label><input type="checkbox" class="cmp-lib-chk" value="movies" checked /> Movies</label>
+          <label><input type="checkbox" class="cmp-lib-chk" value="tv" checked /> TV Shows</label>
+          <label><input type="checkbox" class="cmp-lib-chk" value="anime" checked /> Anime</label>
+          <label>Min file size (MB): <input type="number" id="cmpMinMb" value="300" min="50" max="50000" style="width:82px;background:#090e1d;color:var(--text);border:1px solid var(--border);padding:4px 8px;border-radius:6px;" /></label>
+          <label>Also flag HEVC over (Mbps): <input type="number" id="cmpHevcMbps" value="8" min="2" max="100" step="1" style="width:66px;background:#090e1d;color:var(--text);border:1px solid var(--border);padding:4px 8px;border-radius:6px;" /></label>
+        </div>
+        <div class="btn-row" style="margin-bottom:12px;">
+          <select id="cmpPreset" style="min-width:300px;background:#090e1d;color:var(--text);border:1px solid var(--border);padding:9px 12px;border-radius:9px;font-size:13px;"></select>
+          <select id="cmpReplaceMode" style="background:#090e1d;color:var(--text);border:1px solid var(--border);padding:9px 12px;border-radius:9px;font-size:13px;">
+            <option value="recycle">After verify: Move original to Recycle Bin (Safe Undo)</option>
+            <option value="delete">After verify: Delete original immediately (Max Free Space)</option>
+          </select>
+          <button class="btn primary" id="btnCmpScan" onclick="startCompressScan()">Scan for Space-Saving Candidates</button>
+        </div>
+        <div class="ai-note" id="cmpPresetDesc"></div>
+        <div class="log-box" id="cmpScanLog"></div>
+      </div>
+
+      <div class="card" id="cmpQueueCard" style="display:none;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+          <h2 style="margin:0;">Active Compression Queue</h2>
+          <button class="btn danger" id="btnCmpStop" onclick="stopCompressQueue()">Stop Queue</button>
+        </div>
+        <div class="stats-strip" id="cmpQueueStats"></div>
+        <div style="margin-bottom:8px;font-size:13px;" id="cmpCurrentLabel"></div>
+        <div class="bar" style="height:10px;margin-bottom:12px;"><div id="cmpProgressFill" style="width:0%"></div></div>
+        <div class="log-box visible" id="cmpQueueLog"></div>
+      </div>
+
+      <div class="card" id="cmpResultsCard" style="display:none;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+          <h2 style="margin:0;">Compression Candidates (Sorted by Most Space Saved)</h2>
+          <div class="btn-row">
+            <button class="btn" onclick="toggleAllCheckboxes('cmp-chk', true)">Select All</button>
+            <button class="btn" onclick="toggleAllCheckboxes('cmp-chk', false)">Select None</button>
+            <button class="btn" onclick="selectTopCandidates(10)">Select Top 10</button>
+            <button class="btn success" id="btnCmpStart" onclick="startSelectedCompress()">Compress Selected Files</button>
+          </div>
+        </div>
+        <div class="stats-strip" id="cmpScanStats"></div>
+        <div id="cmpTableWrap"></div>
+      </div>
+    </section>
+
     <!-- TAB 2B: MEDIA HUB SERVICES -->
     <section id="tab-ampchor" class="tab-panel">
       <div class="card">
@@ -767,6 +821,7 @@
         document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
         if (btn.dataset.tab === 'quarantine') loadQuarantineAndHistory();
         if (btn.dataset.tab === 'shield') loadShieldAndPolicies();
+        if (btn.dataset.tab === 'compress') loadCompressorStatus();
         if (btn.dataset.tab === 'ampchor') loadAmpchorStatus();
       });
     });
@@ -802,6 +857,7 @@
       document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'tab-' + tabId));
       if (tabId === 'quarantine') loadQuarantineAndHistory();
       if (tabId === 'shield') loadShieldAndPolicies();
+      if (tabId === 'compress') loadCompressorStatus();
       if (tabId === 'ampchor') loadAmpchorStatus();
     }
 
@@ -1682,6 +1738,168 @@
       const res = await api('/api/media/undo', 'POST', { batch_id: batchId });
       showToast(res.ok ? `Restored ${res.restored} item(s) to original locations.` : ('Undo failed: ' + res.error));
       loadQuarantineAndHistory();
+    }
+
+    let currentCompressCandidates = [];
+    let cmpPresetsMap = {};
+    let cmpPollTimer = null;
+
+    async function loadCompressorStatus() {
+      try {
+        const st = await api('/api/compress/status');
+        const presets = st.presets || [];
+        cmpPresetsMap = {};
+        presets.forEach(p => { cmpPresetsMap[p.id] = p; });
+
+        const sel = document.getElementById('cmpPreset');
+        const prev = sel.value;
+        sel.innerHTML = presets.length
+          ? presets.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')
+          : `<option value="">No FFmpeg encoders detected</option>`;
+        if (prev && cmpPresetsMap[prev]) sel.value = prev;
+        sel.onchange = () => {
+          const p = cmpPresetsMap[sel.value];
+          document.getElementById('cmpPresetDesc').textContent = p ? p.description : '';
+        };
+        sel.onchange();
+
+        const totalHistSaved = (st.history || []).reduce((acc, h) => acc + (h.saved_bytes || 0), 0);
+        const histGb = (totalHistSaved / (1024 ** 3)).toFixed(2);
+        document.getElementById('cmpEngineStats').innerHTML = `
+          <div class="stat-box"><div class="num" style="color:${st.available ? 'var(--ok)' : 'var(--danger)'}">${st.available ? 'READY' : 'MISSING'}</div><div class="lbl">FFmpeg Engine</div></div>
+          <div class="stat-box"><div class="num" style="font-size:14px;color:var(--cyan)">${esc((st.encoders || []).join(', ') || 'None')}</div><div class="lbl">Detected Encoders</div></div>
+          <div class="stat-box"><div class="num">${(st.history || []).length}</div><div class="lbl">Files Compressed</div></div>
+          <div class="stat-box"><div class="num" style="color:var(--ok)">${histGb} GB</div><div class="lbl">Total Space Reclaimed</div></div>
+        `;
+
+        if (st.queue && (st.queue.running || (st.queue.results && st.queue.results.length))) {
+          renderCompressQueue(st.queue);
+          if (st.queue.running) startCmpQueuePoll();
+        }
+      } catch (e) {
+        showToast('Failed to load compressor status: ' + e.message);
+      }
+    }
+
+    async function startCompressScan() {
+      const libs = [...document.querySelectorAll('.cmp-lib-chk:checked')].map(c => c.value);
+      if (!libs.length) { showToast('Select at least one media library.'); return; }
+      const preset_id = document.getElementById('cmpPreset').value;
+      const min_size_mb = Number(document.getElementById('cmpMinMb').value || 300);
+      const hevc_over_mbps = Number(document.getElementById('cmpHevcMbps').value || 8);
+      const logEl = document.getElementById('cmpScanLog');
+      document.getElementById('btnCmpScan').disabled = true;
+      const res = await api('/api/compress/scan', 'POST', { libraries: libs, preset_id, min_size_mb, hevc_over_mbps });
+      pollJob(res.job_id, logEl, j => {
+        document.getElementById('btnCmpScan').disabled = false;
+        if (j.status === 'done' && j.result) {
+          renderCompressCandidates(j.result);
+          showToast(`Found ${j.result.total_candidates} candidate(s) — est. ${j.result.total_est_save_human} savings!`);
+        } else {
+          showToast('Scan error: ' + (j.error || 'Unknown error'));
+        }
+      });
+    }
+
+    function renderCompressCandidates(rep) {
+      currentCompressCandidates = rep.candidates || [];
+      document.getElementById('cmpResultsCard').style.display = 'block';
+      document.getElementById('cmpScanStats').innerHTML = `
+        <div class="stat-box"><div class="num">${rep.total_probed || 0}</div><div class="lbl">Videos Inspected</div></div>
+        <div class="stat-box"><div class="num" style="color:var(--accent)">${rep.total_candidates || 0}</div><div class="lbl">Worth Compressing</div></div>
+        <div class="stat-box"><div class="num" style="color:var(--ok)">${rep.already_compact || 0}</div><div class="lbl">Already Compact HEVC/AV1</div></div>
+        <div class="stat-box"><div class="num" style="color:var(--cyan)">~${esc(rep.total_est_save_human || '0 B')}</div><div class="lbl">Estimated Potential Savings</div></div>
+      `;
+      const wrap = document.getElementById('cmpTableWrap');
+      if (!currentCompressCandidates.length) {
+        wrap.innerHTML = `<div class="empty-state">No bloated video candidates found above your threshold — your selected libraries are already compact!</div>`;
+        return;
+      }
+      wrap.innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th style="width:36px">Pick</th>
+              <th>Video File</th>
+              <th style="width:110px">Current</th>
+              <th style="width:110px">Est. Save</th>
+              <th>Why Compress</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${currentCompressCandidates.map((c, idx) => `
+              <tr>
+                <td><input type="checkbox" class="cmp-chk" data-idx="${idx}" ${idx < 5 ? 'checked' : ''} /></td>
+                <td><b>${esc(c.name)}</b><div class="path-cell">${esc(c.path)}</div></td>
+                <td><b>${esc(c.size_human)}</b><div class="ai-note">${esc(c.codec.toUpperCase())} &bull; ${esc(c.resolution)} &bull; ${c.mbps} Mbps</div></td>
+                <td><span class="badge Low">~${esc(c.est_save_human)}</span></td>
+                <td>${esc(c.reason)}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `;
+    }
+
+    function selectTopCandidates(n) {
+      document.querySelectorAll('.cmp-chk').forEach((cb, i) => { cb.checked = i < n; });
+    }
+
+    async function startSelectedCompress() {
+      const files = [...document.querySelectorAll('.cmp-chk:checked')].map(cb => currentCompressCandidates[Number(cb.dataset.idx)].path);
+      if (!files.length) { showToast('Select at least one video file to compress.'); return; }
+      const preset_id = document.getElementById('cmpPreset').value;
+      const replace_mode = document.getElementById('cmpReplaceMode').value;
+      const modeDesc = replace_mode === 'recycle' ? 'move verified originals to Recycle Bin' : 'DELETE verified originals immediately';
+      if (!confirm(`Start compressing ${files.length} video file(s)?\n\nAll audio tracks, subtitles & fonts are copied losslessly. After ffprobe verification, this will ${modeDesc}.`)) return;
+      const res = await api('/api/compress/start', 'POST', { files, preset_id, replace_mode });
+      if (res.ok) {
+        showToast(`Compression queue started (${files.length} file(s))!`);
+        document.getElementById('cmpQueueCard').style.display = 'block';
+        startCmpQueuePoll();
+      } else {
+        showToast('Could not start queue: ' + (res.error || 'Unknown error'));
+      }
+    }
+
+    async function stopCompressQueue() {
+      await api('/api/compress/stop', 'POST', {});
+      showToast('Stopping compression queue & cleaning temp file...');
+    }
+
+    function startCmpQueuePoll() {
+      if (cmpPollTimer) clearInterval(cmpPollTimer);
+      cmpPollTimer = setInterval(async () => {
+        try {
+          const st = await api('/api/compress/status');
+          renderCompressQueue(st.queue);
+          if (!st.queue.running) {
+            clearInterval(cmpPollTimer);
+            cmpPollTimer = null;
+            refreshStatus();
+            loadCompressorStatus();
+          }
+        } catch (e) {}
+      }, 1500);
+    }
+
+    function renderCompressQueue(q) {
+      document.getElementById('cmpQueueCard').style.display = 'block';
+      document.getElementById('btnCmpStop').disabled = !q.running;
+      document.getElementById('cmpQueueStats').innerHTML = `
+        <div class="stat-box"><div class="num" style="color:${q.running ? 'var(--cyan)' : 'var(--ok)'}">${q.running ? 'RUNNING' : 'DONE'}</div><div class="lbl">Queue Status</div></div>
+        <div class="stat-box"><div class="num">${q.completed_files || 0} / ${q.total_files || 0}</div><div class="lbl">Compressed</div></div>
+        <div class="stat-box"><div class="num" style="color:var(--warn)">${q.skipped_files || 0}</div><div class="lbl">Skipped (&lt;10% gain)</div></div>
+        <div class="stat-box"><div class="num" style="color:var(--danger)">${q.failed_files || 0}</div><div class="lbl">Failed</div></div>
+        <div class="stat-box"><div class="num" style="color:var(--ok)">${esc(q.total_saved_human || '0 B')}</div><div class="lbl">Space Saved This Run</div></div>
+      `;
+      document.getElementById('cmpCurrentLabel').innerHTML = q.running
+        ? `Encoding: <b>${esc(q.current_file)}</b> &mdash; <b>${q.current_pct || 0}%</b> ${q.current_speed ? '(' + esc(q.current_speed) + ')' : ''}`
+        : `Queue complete (${esc(q.preset || '')}).`;
+      document.getElementById('cmpProgressFill').style.width = `${Math.min(100, q.current_pct || 0)}%`;
+      const logEl = document.getElementById('cmpQueueLog');
+      logEl.textContent = (q.logs || []).join('\n');
+      logEl.scrollTop = logEl.scrollHeight;
     }
 
     async function sendChat() {
