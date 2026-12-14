@@ -15,6 +15,7 @@ Designed for local media hub maintenance and playability verification:
   - Undo support: logs every move batch to reports/media_history.json for 1-click rollback
 """
 
+import concurrent.futures
 import json
 import os
 import re
@@ -25,6 +26,15 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+
+from platform_utils import (
+    IS_MACOS,
+    IS_WINDOWS,
+    expand_path,
+    find_binary,
+    is_same_or_subpath,
+    popen_no_window_kwargs,
+)
 
 RELEASE_NOISE_RE = re.compile(
     r"(?i)(\b(2160p|1080p|720p|480p|4k|uhd|bluray|bdrip|brrip|web-?dl|webrip|dvdrip|hdtv|remux|"
@@ -40,13 +50,21 @@ SEASON_NUM_RE = re.compile(r"(?i)(?:\bS(\d{1,2})(?:E\d{1,3})?\b|\bSeason\s*(\d{1
 YEAR_RE = re.compile(r"(?:^|[\s._(\[])((?:19|20)\d{2})(?:$|[\s._)\]])")
 ILLEGAL_WIN_CHARS_RE = re.compile(r'[<>:"/\\|?*]')
 
-JUNK_TEXT_PATTERNS = (
-    re.compile(r"(?i)^read\s*me\.txt$"),
-    re.compile(r"(?i)downloaded\s+from.*\.txt$"),
-    re.compile(r"(?i)^\[tgx\].*\.txt$"),
-    re.compile(r"(?i)^yts.*\.txt$"),
-    re.compile(r"(?i)^torrent.*\.txt$"),
-)
+JUNK_EXTS = {
+    ".txt", ".nfo", ".url", ".lnk", ".sfv", ".md5", ".sha1", ".nzb",
+    ".torrent", ".diz", ".htm", ".html", ".db", ".ini", ".exe", ".bat", ".scr",
+}
+
+JUNK_DIR_NAMES = {"sample", "samples", "proof", "screens", "screenshots"}
+
+PROMO_IMAGE_RE = re.compile(r"(?i)^(www\.|yts|rarbg|torrent|tgx|etrg|galaxy|psa|kickass|1337x)")
+SAMPLE_VIDEO_RE = re.compile(r"(?i)(?:^|[\s._\-\(\[])(sample|rarbg\.com|etrg)(?:$|[\s._\-\)\]])")
+MULTI_EP_RE = re.compile(r"(?i)S\d{1,2}\s*E\d{1,3}(?:-\s*E?\d{1,3}|\s*[-~]\s*E\d{1,3})")
+EPISODE_SE_RE = re.compile(r"(?i)(?:\bS(\d{1,2})\s*E(\d{1,3})(?![\d.])|\b(\d{1,2})x(\d{2,3})(?![\d.]))")
+EPISODE_NUM_ONLY_RE = re.compile(r"(?i)(?:(?:\s-\s|\bE|\bEP\.?\s*|\bEpisode\s+)(\d{1,3})(?![\d.])(?:\b|[\s._\-\[\(]))")
+SPECIAL_TAG_RE = re.compile(r"(?i)(\bS00\b|\bOVA\b|\bSpecials?\b|\bExtras?\b|\bFeaturettes?\b|\bNCOP\b|\bNCED\b|\bSP\b|\bE\d+\.\d+\b|\b\d+\.5\b)")
+DUP_COPY_SUFFIX_RE = re.compile(r"\s*\(\d+\)\s*$")
+TRAILING_INDEX_RE = re.compile(r"\s*-\s*0\d{2}$")
 
 
 def _now_iso() -> str:
@@ -101,28 +119,38 @@ class MediaOrganizer:
         self.reports_dir = Path(config["reports_dir"])
         self.reports_dir.mkdir(parents=True, exist_ok=True)
         self.history_path = self.reports_dir / "media_history.json"
-        movies_root = config.get("media_libraries", {}).get("movies", {}).get("path", "")
+        movies_root = expand_path(config.get("media_libraries", {}).get("movies", {}).get("path", ""))
         default_sub_archive = str(Path(movies_root) / "_Subtitles Archive") if movies_root else str(self.reports_dir / "_Subtitles Archive")
         self.subtitle_archive = Path(
-            config.get("media_libraries", {}).get("movies", {}).get("subtitle_archive_path", default_sub_archive)
+            expand_path(config.get("media_libraries", {}).get("movies", {}).get("subtitle_archive_path", default_sub_archive))
         )
 
     def _detect_ffprobe(self, config: Dict[str, Any]) -> Path:
-        candidates = []
+        candidates: List[str] = []
         cfg_fp = config.get("ffprobe_path", "").strip()
         if cfg_fp:
-            candidates.append(Path(os.path.expandvars(cfg_fp)))
-        local_app = os.environ.get("LOCALAPPDATA", "")
-        if local_app:
-            candidates.append(Path(local_app) / "Programs" / "Ampchor" / "resources" / "ffmpeg-libs" / "win32" / "bin" / "ffprobe.exe")
-        candidates.append(Path(r"C:\Program Files\Jellyfin\Server\ffprobe.exe"))
-        which_fp = shutil.which("ffprobe")
-        if which_fp:
-            candidates.append(Path(which_fp))
-        for c in candidates:
-            if c.exists() and c.is_file():
-                return c
-        return Path(os.path.expandvars(cfg_fp or r"C:\Program Files\Jellyfin\Server\ffprobe.exe"))
+            candidates.append(cfg_fp)
+        if IS_WINDOWS:
+            local_app = os.environ.get("LOCALAPPDATA", "")
+            if local_app:
+                candidates.append(str(Path(local_app) / "Programs" / "Ampchor" / "resources" / "ffmpeg-libs" / "win32" / "bin" / "ffprobe.exe"))
+            candidates.append(r"C:\Program Files\Jellyfin\Server\ffprobe.exe")
+        elif IS_MACOS:
+            candidates.extend([
+                "/Applications/Ampchor.app/Contents/Resources/ffmpeg-libs/darwin/bin/ffprobe",
+                "/opt/homebrew/bin/ffprobe",
+                "/usr/local/bin/ffprobe",
+            ])
+        else:
+            candidates.extend([
+                "/usr/lib/jellyfin-ffmpeg/ffprobe",
+                "/usr/bin/ffprobe",
+                "/usr/local/bin/ffprobe",
+            ])
+        found = find_binary(candidates, cli_name="ffprobe")
+        if found:
+            return found
+        return Path(expand_path(cfg_fp or ("C:\\Program Files\\Jellyfin\\Server\\ffprobe.exe" if IS_WINDOWS else "ffprobe")))
 
     # ------------------------------------------------------------------
     # Safety Checks: qBittorrent, Playability (Null-Header + ffprobe)
@@ -157,8 +185,8 @@ class MediaOrganizer:
     def _is_active_download(self, path: Path, active_paths: List[str]) -> bool:
         if not active_paths:
             return False
-        norm = os.path.normcase(os.path.abspath(str(path)))
-        return any(norm == ap or norm.startswith(ap + "\\") for ap in active_paths)
+        s_path = str(path)
+        return any(is_same_or_subpath(s_path, ap) for ap in active_paths)
 
     def check_video_playable(self, video_path: Path, run_ffprobe: bool = True) -> Tuple[bool, str]:
         """Fast 16-byte null-header check followed by Jellyfin ffprobe verification.
@@ -194,7 +222,7 @@ class MediaOrganizer:
                 capture_output=True,
                 text=True,
                 timeout=20,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                **popen_no_window_kwargs(),
             )
             stderr_low = (proc.stderr or "").lower()
             if "permission denied" in stderr_low or "access is denied" in stderr_low:
@@ -288,6 +316,321 @@ class MediaOrganizer:
         return matches
 
     # ------------------------------------------------------------------
+    # Smart Duplicate Detection & Quality Ranking (ffprobe-powered)
+    # ------------------------------------------------------------------
+    def _is_sample_video(self, fpath: Path, size_bytes: int) -> Tuple[bool, str]:
+        parent_low = fpath.parent.name.lower()
+        in_sample_dir = parent_low in ("sample", "samples")
+        name_is_sample = bool(SAMPLE_VIDEO_RE.search(fpath.stem))
+        if not in_sample_dir and not name_is_sample:
+            return False, ""
+        # Safety check: never treat a large full-length movie/episode (> 180 MB) as a sample
+        if size_bytes > 180 * 1024 * 1024:
+            return False, ""
+        # Double-confirm duration via ffprobe if available (< 4 minutes)
+        if self.ffprobe.exists():
+            try:
+                proc = subprocess.run(
+                    [str(self.ffprobe), "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(fpath)],
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                    **popen_no_window_kwargs(),
+                )
+                dur = float((proc.stdout or "").strip().splitlines()[0]) if proc.stdout.strip() else 0.0
+                if dur > 240.0:
+                    return False, ""
+                return True, f"Sample clip ({int(dur)}s, {_format_size(size_bytes)})"
+            except Exception:
+                pass
+        return True, f"Sample clip ({_format_size(size_bytes)})"
+
+    def _normalize_title_key(self, raw: str) -> str:
+        cleaned = TRAILING_INDEX_RE.sub("", raw)
+        title, _ = self._heuristic_clean_title(cleaned)
+        # Keep alphanumerics so sequel numbers (1, 2, 3, ii, iii) stay distinct
+        norm = re.sub(r"[^a-z0-9]+", " ", title.lower()).strip()
+        norm = re.sub(r"^(the|a|an)\s+", "", norm).strip()
+        return norm
+
+    def _movie_dup_key(self, fpath: Path, root: Path) -> Optional[Tuple[str, str]]:
+        # Use video stem unless stem is generic, then parent folder
+        raw = fpath.stem
+        if len(raw) < 4 and fpath.parent != root:
+            raw = fpath.parent.name
+        key = self._normalize_title_key(raw)
+        if len(key) < 3:
+            return None
+        ym = YEAR_RE.search(fpath.stem) or (YEAR_RE.search(fpath.parent.name) if fpath.parent != root else None)
+        year = ym.group(1) if ym else ""
+        return (key, year)
+
+    def _episode_dup_key(self, fpath: Path, root: Path) -> Optional[Tuple[str, int, int]]:
+        if SPECIAL_TAG_RE.search(fpath.name) or SPECIAL_TAG_RE.search(fpath.parent.name):
+            return None
+        # Skip multi-episode combined files (e.g., S11E23-E24) so they never collide with single episodes
+        if MULTI_EP_RE.search(fpath.name):
+            return None
+        # Determine top-level show folder under root
+        try:
+            rel = fpath.relative_to(root)
+            top_name = rel.parts[0] if len(rel.parts) > 1 else fpath.stem
+        except Exception:
+            top_name = fpath.parent.name
+        show_key = self._normalize_title_key(top_name)
+        if len(show_key) < 2:
+            return None
+
+        m = EPISODE_SE_RE.search(fpath.name)
+        if m:
+            s_num = int(m.group(1) or m.group(3))
+            e_num = int(m.group(2) or m.group(4))
+            if s_num == 0:
+                return None
+            return (show_key, s_num, e_num)
+
+        # Never fall back to loose number matching if filename already has an S##E## pattern
+        if re.search(r"(?i)\bS\d{1,2}\s*E\d{1,3}", fpath.name):
+            return None
+
+        # Fallback: Season folder + episode number in filename
+        sm = SEASON_NUM_RE.search(fpath.parent.name) or SEASON_NUM_RE.search(top_name)
+        em = EPISODE_NUM_ONLY_RE.search(fpath.stem)
+        if sm and em:
+            s_str = next((g for g in sm.groups() if g), None)
+            if s_str:
+                s_num = int(s_str)
+                e_num = int(em.group(1))
+                if s_num > 0 and 0 < e_num < 500:
+                    return (show_key, s_num, e_num)
+        return None
+
+    def _score_video_quality(self, fpath: Path, lib_key: str) -> Dict[str, Any]:
+        """Probes video/audio/subtitle streams and computes a transparent quality score."""
+        size = _dir_size(fpath)
+        height = 0
+        vcodec = ""
+        pix_fmt = ""
+        audio_langs: Set[str] = set()
+        max_channels = 0
+        audio_codecs: Set[str] = set()
+        sub_count = 0
+
+        if self.ffprobe.exists():
+            try:
+                proc = subprocess.run(
+                    [
+                        str(self.ffprobe),
+                        "-v", "error",
+                        "-show_entries", "stream=codec_type,codec_name,height,pix_fmt,channels:stream_tags=language",
+                        "-of", "json",
+                        str(fpath),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                    **popen_no_window_kwargs(),
+                )
+                if proc.returncode == 0 and proc.stdout.strip():
+                    data = json.loads(proc.stdout)
+                    for st in data.get("streams") or []:
+                        ctype = st.get("codec_type", "")
+                        cname = str(st.get("codec_name", "")).lower()
+                        lang = str((st.get("tags") or {}).get("language", "")).lower()
+                        if ctype == "video" and not vcodec:
+                            vcodec = cname
+                            height = int(st.get("height") or 0)
+                            pix_fmt = str(st.get("pix_fmt", "")).lower()
+                        elif ctype == "audio":
+                            if lang:
+                                audio_langs.add(lang)
+                            ch = int(st.get("channels") or 0)
+                            if ch > max_channels:
+                                max_channels = ch
+                            if cname:
+                                audio_codecs.add(cname)
+                        elif ctype == "subtitle":
+                            sub_count += 1
+            except Exception:
+                pass
+
+        # Check matching external subtitles
+        ext_subs = 0
+        try:
+            for sib in fpath.parent.iterdir():
+                if sib.is_file() and sib.suffix.lower() in self.sub_exts and sib.stem.startswith(fpath.stem):
+                    ext_subs += 1
+        except Exception:
+            pass
+        total_subs = sub_count + ext_subs
+
+        score = 0
+        tags: List[str] = []
+
+        # 1. Resolution
+        if height >= 2000:
+            score += 420
+            tags.append("2160p 4K")
+        elif height >= 1000:
+            score += 320
+            tags.append("1080p")
+        elif height >= 680:
+            score += 210
+            tags.append("720p")
+        elif height > 0:
+            score += 100
+            tags.append(f"{height}p")
+
+        # 2. Codec & bit depth
+        if vcodec in ("hevc", "h265", "av1"):
+            score += 35
+            tags.append(vcodec.upper() + (" 10-bit" if "10" in pix_fmt else ""))
+        elif vcodec == "h264":
+            score += 25
+            tags.append("H.264")
+        elif vcodec:
+            score -= 15
+            tags.append(vcodec.upper())
+
+        # 3. Audio languages & Dual Audio (huge priority for Anime!)
+        has_eng = any(l.startswith("en") for l in audio_langs)
+        has_jpn = any(l.startswith("jp") or l.startswith("ja") for l in audio_langs)
+        full_text = f"{fpath.parent.name} {fpath.name}".lower()
+        is_dual = (has_eng and has_jpn) or ("dual" in full_text and "audio" in full_text)
+        if is_dual and lib_key == "anime":
+            score += 130
+            tags.append("Dual Audio")
+        elif has_eng:
+            score += 75
+            tags.append("ENG Audio")
+        elif len(audio_langs) > 1:
+            score += 50
+            tags.append("Multi-Audio")
+
+        if max_channels >= 6:
+            score += 35
+            tags.append("5.1+" if max_channels == 6 else "7.1")
+
+        # 4. Subtitles
+        if total_subs > 0:
+            score += 40
+            tags.append(f"{total_subs} sub(s)")
+
+        # 5. Source & edition cues
+        if "uncensored" in full_text:
+            score += 120
+            tags.append("Uncensored")
+        if any(k in full_text for k in ("remux", "bluray", "blu-ray", "bdrip")):
+            score += 50
+            tags.append("BluRay")
+        elif any(k in full_text for k in ("web-dl", "webdl", "webrip")):
+            score += 35
+            tags.append("WEB")
+        elif any(k in full_text for k in ("dvdscr", "hdcam", "camrip", "telesync", "tsrip", "line")):
+            score -= 160
+            tags.append("Low-Source CAM/Line")
+
+        # 6. Already cleanly organized & clean filename tie-breakers
+        if SEASON_DIR_RE.match(fpath.parent.name) or "collections" in str(fpath.parent).lower():
+            score += 15
+        if not DUP_COPY_SUFFIX_RE.search(fpath.stem):
+            score += 8
+
+        # 7. Healthy file size tie-breaker (bounded 0-40 points so bloated 480p never beats crisp 1080p HEVC)
+        score += min(40, int(size / (250 * 1024 * 1024)))
+        tags.append(_format_size(size))
+
+        return {
+            "path": fpath,
+            "size": size,
+            "score": score,
+            "summary": " | ".join(tags),
+        }
+
+    def _find_duplicates_in_library(
+        self,
+        lib_key: str,
+        root: Path,
+        playable_videos: List[Path],
+        actions: List[Dict[str, Any]],
+        stats: Dict[str, Any],
+        log_cb: Optional[Callable[[str], None]] = None,
+    ) -> Set[str]:
+        """Groups duplicate movies or TV/anime episodes, ranks quality via ffprobe, and proposes deleting inferior copies."""
+        groups: Dict[Any, List[Path]] = {}
+        if lib_key == "movies":
+            by_title_only: Dict[str, List[Tuple[str, Path]]] = {}
+            for vp in playable_videos:
+                mk = self._movie_dup_key(vp, root)
+                if not mk:
+                    continue
+                title_k, yr = mk
+                by_title_only.setdefault(title_k, []).append((yr, vp))
+
+            for title_k, entries in by_title_only.items():
+                if len(entries) < 2:
+                    continue
+                # Distinct non-empty years (e.g. Dune 1984 vs Dune 2021) stay separate;
+                # yearless copy merges with the single known year if only 1 distinct year exists.
+                distinct_years = {y for y, _ in entries if y}
+                if len(distinct_years) <= 1:
+                    groups[(title_k, next(iter(distinct_years), ""))] = [p for _, p in entries]
+                else:
+                    for y, p in entries:
+                        if y:
+                            groups.setdefault((title_k, y), []).append(p)
+        else:
+            for vp in playable_videos:
+                ek = self._episode_dup_key(vp, root)
+                if ek:
+                    groups.setdefault(ek, []).append(vp)
+
+        dup_groups = {k: v for k, v in groups.items() if len(v) > 1}
+        flagged_paths: Set[str] = set()
+        if not dup_groups:
+            return flagged_paths
+
+        if log_cb:
+            log_cb(f"Comparing {len(dup_groups)} duplicate group(s) in {lib_key} with parallel ffprobe to keep the best quality copy...")
+
+        # Parallelize ffprobe scoring across all duplicate candidates for ~5x speed
+        all_dup_paths = [p for paths in dup_groups.values() for p in paths]
+        score_map: Dict[Path, Dict[str, Any]] = {}
+        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+            for item in pool.map(lambda p: self._score_video_quality(p, lib_key), all_dup_paths):
+                score_map[item["path"]] = item
+
+        for gkey, paths in dup_groups.items():
+            scored = [score_map[p] for p in paths if p in score_map]
+            scored.sort(key=lambda x: (x["score"], x["size"]), reverse=True)
+            winner = scored[0]
+            losers = scored[1:]
+
+            for loser in losers:
+                lp: Path = loser["path"]
+                sz = loser["size"]
+                stats["duplicates_found"] += 1
+                stats["estimated_reclaim_bytes"] += sz
+                flagged_paths.add(os.path.normcase(str(lp)))
+                actions.append({
+                    "id": f"act-{uuid.uuid4().hex[:8]}",
+                    "library": lib_key,
+                    "type": "DELETE_DUPLICATE",
+                    "source": str(lp),
+                    "destination": "",
+                    "keep_winner": str(winner["path"]),
+                    "size_bytes": sz,
+                    "size_human": _format_size(sz),
+                    "reason": (
+                        f"Inferior duplicate ({loser['summary']}) — "
+                        f"KEEPING BETTER COPY: {winner['path'].name} ({winner['summary']})"
+                    ),
+                    "ai_used": False,
+                    "checked_default": True,
+                })
+        return flagged_paths
+
+    # ------------------------------------------------------------------
     # Build Dry-Run Preview Plan (100% Read-Only!)
     # ------------------------------------------------------------------
     def build_preview_plan(
@@ -295,6 +638,9 @@ class MediaOrganizer:
         libraries: Optional[List[str]] = None,
         deep_ffprobe: bool = False,
         use_ai: bool = True,
+        find_duplicates: bool = True,
+        clean_junk: bool = True,
+        organize_folders: bool = True,
         log_cb: Optional[Callable[[str], None]] = None,
     ) -> Dict[str, Any]:
         selected = libraries or ["movies", "tv", "anime"]
@@ -304,13 +650,23 @@ class MediaOrganizer:
 
         if log_cb:
             q_msg = f"{len(active_paths)} active download path(s) protected" if qbit_online else "qBittorrent not running"
-            log_cb(f"Starting read-only media preview ({', '.join(selected)}) | {q_msg} | Local AI: {self.ai.model if ai_online else 'Heuristic'}")
+            opts = [
+                lbl for flag, lbl in [
+                    (find_duplicates, "Duplicates"),
+                    (clean_junk, "Samples & Trash"),
+                    (organize_folders, "Organize"),
+                    (deep_ffprobe, "Deep ffprobe"),
+                ] if flag
+            ]
+            log_cb(f"Starting read-only preview ({', '.join(selected)}) | Modes: {', '.join(opts)} | {q_msg} | AI: {self.ai.model if ai_online else 'Heuristic'}")
 
         actions: List[Dict[str, Any]] = []
         stats = {
             "videos_checked": 0,
             "videos_playable": 0,
             "corrupt_found": 0,
+            "duplicates_found": 0,
+            "samples_found": 0,
             "junk_found": 0,
             "moves_proposed": 0,
             "manga_relocations": 0,
@@ -331,7 +687,9 @@ class MediaOrganizer:
             if log_cb:
                 log_cb(f"Scanning {lib_cfg['label']}...")
 
-            # 1. Walk for protected counts, junk, .part, empty .trickplay, and playability
+            playable_videos: List[Path] = []
+
+            # 1. Walk for protected counts, samples, extra .txt/junk, .part, empty dirs, and playability
             for dirpath, dirnames, filenames in os.walk(root):
                 dp = Path(dirpath)
                 if dp.name == "_Subtitles Archive":
@@ -342,30 +700,56 @@ class MediaOrganizer:
                     dirnames[:] = []
                     continue
 
-                # Check empty .trickplay directories
-                for d in list(dirnames):
-                    sub = dp / d
-                    if d.endswith(".trickplay"):
-                        try:
-                            if not any(sub.iterdir()):
-                                stats["junk_found"] += 1
+                # Check empty .trickplay / Sample / Proof / Screens trash folders
+                if clean_junk:
+                    for d in list(dirnames):
+                        sub = dp / d
+                        dlow = d.lower()
+                        if dlow in JUNK_DIR_NAMES:
+                            sz = _dir_size(sub)
+                            # Only flag entire folder if it doesn't contain a full-size video (>180MB)
+                            has_real_vid = any(
+                                p.is_file() and p.suffix.lower() in self.video_exts and _dir_size(p) > 180 * 1024 * 1024
+                                for p in sub.rglob("*")
+                            )
+                            if not has_real_vid:
+                                stats["samples_found"] += 1
+                                stats["estimated_reclaim_bytes"] += sz
                                 actions.append({
                                     "id": f"act-{uuid.uuid4().hex[:8]}",
                                     "library": lib_key,
-                                    "type": "DELETE_JUNK",
+                                    "type": "DELETE_SAMPLE",
                                     "source": str(sub),
                                     "destination": "",
-                                    "size_bytes": 0,
-                                    "size_human": "0 B",
-                                    "reason": "Empty Jellyfin .trickplay folder",
+                                    "size_bytes": sz,
+                                    "size_human": _format_size(sz),
+                                    "reason": f"Sample/extra trash folder ('{d}')",
                                     "ai_used": False,
                                     "checked_default": True,
                                 })
-                        except Exception:
-                            pass
+                                dirnames.remove(d)
+                                continue
+                        if d.endswith(".trickplay"):
+                            try:
+                                if not any(sub.iterdir()):
+                                    stats["junk_found"] += 1
+                                    actions.append({
+                                        "id": f"act-{uuid.uuid4().hex[:8]}",
+                                        "library": lib_key,
+                                        "type": "DELETE_JUNK",
+                                        "source": str(sub),
+                                        "destination": "",
+                                        "size_bytes": 0,
+                                        "size_human": "0 B",
+                                        "reason": "Empty Jellyfin .trickplay folder",
+                                        "ai_used": False,
+                                        "checked_default": True,
+                                    })
+                            except Exception:
+                                pass
 
                 for fname in filenames:
-                    if fname.startswith("00_lg_canary_"):
+                    if fname.startswith(("00_lg_canary_", ".00_lg_canary_")) or ".lg_compressing." in fname:
                         continue
                     fpath = dp / fname
                     ext = fpath.suffix.lower()
@@ -384,7 +768,7 @@ class MediaOrganizer:
                         continue
 
                     # Abandoned .part / .!qB downloads
-                    if ext in {".part", ".!qb"} or fname.lower().endswith(".mp4.part") or fname.lower().endswith(".mkv.part"):
+                    if clean_junk and (ext in {".part", ".!qb"} or fname.lower().endswith(".mp4.part") or fname.lower().endswith(".mkv.part")):
                         sz = _dir_size(fpath)
                         stats["junk_found"] += 1
                         stats["estimated_reclaim_bytes"] += sz
@@ -402,8 +786,11 @@ class MediaOrganizer:
                         })
                         continue
 
-                    # Torrent junk text / URL / NFO files
-                    if ext in {".url", ".nfo"} or any(p.search(fname) for p in JUNK_TEXT_PATTERNS):
+                    # ALL extra .txt, .nfo, .url, .torrent, .sfv, .db, .ini, promo tracker images, etc.
+                    if clean_junk and (
+                        ext in JUNK_EXTS
+                        or (ext in self.artwork_exts and PROMO_IMAGE_RE.search(fname))
+                    ):
                         sz = _dir_size(fpath)
                         stats["junk_found"] += 1
                         stats["estimated_reclaim_bytes"] += sz
@@ -415,21 +802,39 @@ class MediaOrganizer:
                             "destination": "",
                             "size_bytes": sz,
                             "size_human": _format_size(sz),
-                            "reason": f"Torrent spam/metadata junk ({ext})",
+                            "reason": f"Extra non-media trash ({ext})",
                             "ai_used": False,
                             "checked_default": True,
                         })
                         continue
 
-                    # Video playability check
+                    # Video playability & sample check
                     if ext in self.video_exts:
                         stats["videos_checked"] += 1
-                        # Always run fast 16-byte null-header check; run ffprobe if deep_ffprobe OR suspiciously small (<10MB)
                         sz = _dir_size(fpath)
+
+                        if clean_junk:
+                            is_samp, samp_reason = self._is_sample_video(fpath, sz)
+                            if is_samp:
+                                stats["samples_found"] += 1
+                                stats["estimated_reclaim_bytes"] += sz
+                                actions.append({
+                                    "id": f"act-{uuid.uuid4().hex[:8]}",
+                                    "library": lib_key,
+                                    "type": "DELETE_SAMPLE",
+                                    "source": str(fpath),
+                                    "destination": "",
+                                    "size_bytes": sz,
+                                    "size_human": _format_size(sz),
+                                    "reason": samp_reason,
+                                    "ai_used": False,
+                                    "checked_default": True,
+                                })
+                                continue
+
                         need_probe = deep_ffprobe or (sz < 10 * 1024 * 1024)
                         playable, detail = self.check_video_playable(fpath, run_ffprobe=need_probe)
                         if not playable:
-                            # Double confirm with ffprobe if not yet run
                             if not need_probe:
                                 playable, detail = self.check_video_playable(fpath, run_ffprobe=True)
                             if not playable:
@@ -449,18 +854,31 @@ class MediaOrganizer:
                                 })
                                 continue
                         stats["videos_playable"] += 1
+                        playable_videos.append(fpath)
 
-            # 2. Organization proposals (Top-level items in library)
-            self._plan_library_organization(
-                lib_key=lib_key,
-                root=root,
-                lib_cfg=lib_cfg,
-                active_paths=active_paths,
-                ai_online=ai_online,
-                actions=actions,
-                stats=stats,
-                log_cb=log_cb,
-            )
+            # 2. Smart Duplicate Detection & Best-Quality Selection
+            if find_duplicates and playable_videos:
+                self._find_duplicates_in_library(
+                    lib_key=lib_key,
+                    root=root,
+                    playable_videos=playable_videos,
+                    actions=actions,
+                    stats=stats,
+                    log_cb=log_cb,
+                )
+
+            # 3. Organization proposals (Top-level items in library)
+            if organize_folders:
+                self._plan_library_organization(
+                    lib_key=lib_key,
+                    root=root,
+                    lib_cfg=lib_cfg,
+                    active_paths=active_paths,
+                    ai_online=ai_online,
+                    actions=actions,
+                    stats=stats,
+                    log_cb=log_cb,
+                )
 
         plan = {
             "id": f"media-{datetime.now().strftime('%Y%m%d-%H%M%S')}",
@@ -810,14 +1228,41 @@ class MediaOrganizer:
                 continue
 
             try:
-                if act_type in ("DELETE_JUNK", "DELETE_CORRUPT"):
+                if act_type in ("DELETE_JUNK", "DELETE_CORRUPT", "DELETE_SAMPLE", "DELETE_DUPLICATE"):
+                    # Extra safety check for duplicates: confirm the winning better copy still exists!
+                    if act_type == "DELETE_DUPLICATE":
+                        winner = act.get("keep_winner", "")
+                        if not winner or not Path(winner).exists():
+                            results.append({
+                                "id": act["id"],
+                                "ok": False,
+                                "message": f"Safety stop: kept winner no longer exists ({winner})",
+                            })
+                            continue
+
                     subtitles_archived += self._backup_protected_files_before_delete(src)
                     sz = _dir_size(src)
+                    parent_dir = src.parent
                     if src.is_dir():
                         shutil.rmtree(str(src))
                     else:
                         src.unlink()
                     reclaimed_bytes += sz
+
+                    # Clean up orphaned empty folder left behind after removing duplicate/sample/corrupt
+                    try:
+                        lib_roots = {
+                            os.path.normcase(os.path.abspath(lib.get("path", "")))
+                            for lib in self.config.get("media_libraries", {}).values()
+                            if lib.get("path")
+                        }
+                        if parent_dir.exists() and os.path.normcase(os.path.abspath(str(parent_dir))) not in lib_roots:
+                            rem = [x for x in parent_dir.iterdir() if not x.name.startswith(("00_lg_canary_", ".00_lg_canary_"))]
+                            if not rem:
+                                parent_dir.rmdir()
+                    except Exception:
+                        pass
+
                     results.append({"id": act["id"], "ok": True, "message": f"Removed {src.name} ({_format_size(sz)})"})
 
                 elif act_type == "MOVE_LOOSE_GROUP":
@@ -840,7 +1285,7 @@ class MediaOrganizer:
                     norm_src = os.path.normcase(os.path.abspath(str(src)))
                     norm_dst = os.path.normcase(os.path.abspath(str(dst_dir)))
 
-                    if norm_dst.startswith(norm_src + "\\"):
+                    if norm_dst != norm_src and is_same_or_subpath(str(dst_dir), str(src)):
                         # Moving loose files from a show folder into a Season subfolder inside itself
                         dst_dir.mkdir(parents=True, exist_ok=True)
                         moved_count = 0

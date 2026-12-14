@@ -27,6 +27,16 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from platform_utils import (
+    IS_LINUX,
+    IS_MACOS,
+    IS_WINDOWS,
+    expand_path,
+    find_binary,
+    popen_no_window_kwargs,
+    send_to_trash,
+)
+
 BASE_DIR = Path(__file__).resolve().parent
 
 
@@ -47,25 +57,8 @@ def _format_size(num_bytes: int) -> str:
 
 
 def send_to_recycle_bin(file_path: Path) -> Tuple[bool, str]:
-    """Moves a file safely to the Windows Recycle Bin using .NET FileSystem."""
-    escaped = str(file_path).replace("'", "''")
-    ps = (
-        "Add-Type -AssemblyName Microsoft.VisualBasic; "
-        f"[Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile('{escaped}', 'OnlyErrorDialogs', 'SendToRecycleBin')"
-    )
-    try:
-        proc = subprocess.run(
-            ["powershell", "-NoProfile", "-Command", ps],
-            capture_output=True,
-            text=True,
-            timeout=20,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-        if proc.returncode == 0 and not file_path.exists():
-            return True, "Moved original to Recycle Bin"
-        return False, proc.stderr.strip() or "Recycle Bin move failed"
-    except Exception as exc:
-        return False, str(exc)
+    """Moves a file safely to the OS Recycle Bin / Trash."""
+    return send_to_trash(file_path)
 
 
 PRESET_DEFINITIONS: List[Dict[str, Any]] = [
@@ -88,6 +81,15 @@ PRESET_DEFINITIONS: List[Dict[str, Any]] = [
         "v_args": ["-c:v", "hevc_amf", "-quality", "quality", "-rc", "cqp", "-qp_i", "27", "-qp_p", "29", "-pix_fmt", "yuv420p"],
     },
     {
+        "id": "hevc_videotoolbox_balanced",
+        "name": "Apple Silicon / macOS GPU HEVC (VideoToolbox)",
+        "encoder": "hevc_videotoolbox",
+        "codec": "hevc",
+        "est_ratio": 0.52,
+        "description": "Hardware-accelerated on macOS via Apple VideoToolbox. Fast and power-efficient (~40%-55% space saved).",
+        "v_args": ["-c:v", "hevc_videotoolbox", "-q:v", "65", "-tag:v", "hvc1", "-pix_fmt", "yuv420p"],
+    },
+    {
         "id": "hevc_nvenc_balanced",
         "name": "NVIDIA GPU HEVC — Balanced (NVENC)",
         "encoder": "hevc_nvenc",
@@ -104,6 +106,15 @@ PRESET_DEFINITIONS: List[Dict[str, Any]] = [
         "est_ratio": 0.54,
         "description": "Hardware-accelerated on Intel QuickSync GPU. Saves ~35%-55% space.",
         "v_args": ["-c:v", "hevc_qsv", "-global_quality", "25", "-pix_fmt", "yuv420p"],
+    },
+    {
+        "id": "hevc_vaapi_balanced",
+        "name": "Linux GPU HEVC — Balanced (VA-API)",
+        "encoder": "hevc_vaapi",
+        "codec": "hevc",
+        "est_ratio": 0.54,
+        "description": "Hardware-accelerated on Linux AMD/Intel GPUs via VA-API. Saves ~35%-55% space.",
+        "v_args": ["-vaapi_device", "/dev/dri/renderD128", "-vf", "format=nv12,hwupload", "-c:v", "hevc_vaapi", "-qp", "25"],
     },
     {
         "id": "libx265_balanced",
@@ -163,40 +174,58 @@ class MediaCompressor:
         }
 
     def _detect_ffmpeg(self) -> Optional[Path]:
-        candidates: List[Path] = []
+        candidates: List[str] = []
         cfg_ff = self.config.get("ffmpeg_path", "").strip()
         if cfg_ff:
-            candidates.append(Path(os.path.expandvars(cfg_ff)))
-        local_app = os.environ.get("LOCALAPPDATA", "")
-        if local_app:
-            candidates.append(Path(local_app) / "Programs" / "Ampchor" / "resources" / "ffmpeg-libs" / "win32" / "bin" / "ffmpeg.exe")
-        candidates.append(Path(r"C:\Program Files\Jellyfin\Server\ffmpeg.exe"))
-        which_ff = shutil.which("ffmpeg")
-        if which_ff:
-            candidates.append(Path(which_ff))
-        for c in candidates:
-            if c.exists() and c.is_file():
-                return c
-        return None
+            candidates.append(cfg_ff)
+        if IS_WINDOWS:
+            local_app = os.environ.get("LOCALAPPDATA", "")
+            if local_app:
+                candidates.append(str(Path(local_app) / "Programs" / "Ampchor" / "resources" / "ffmpeg-libs" / "win32" / "bin" / "ffmpeg.exe"))
+            candidates.append(r"C:\Program Files\Jellyfin\Server\ffmpeg.exe")
+        elif IS_MACOS:
+            candidates.extend([
+                "/Applications/Ampchor.app/Contents/Resources/ffmpeg-libs/darwin/bin/ffmpeg",
+                "/opt/homebrew/bin/ffmpeg",
+                "/usr/local/bin/ffmpeg",
+            ])
+        else:
+            candidates.extend([
+                "/usr/lib/jellyfin-ffmpeg/ffmpeg",
+                "/usr/bin/ffmpeg",
+                "/usr/local/bin/ffmpeg",
+            ])
+        return find_binary(candidates, cli_name="ffmpeg")
 
     def _detect_ffprobe(self) -> Path:
-        candidates: List[Path] = []
+        candidates: List[str] = []
         cfg_fp = self.config.get("ffprobe_path", "").strip()
         if cfg_fp:
-            candidates.append(Path(os.path.expandvars(cfg_fp)))
+            candidates.append(cfg_fp)
         if self.ffmpeg_path:
-            candidates.append(self.ffmpeg_path.parent / "ffprobe.exe")
-        local_app = os.environ.get("LOCALAPPDATA", "")
-        if local_app:
-            candidates.append(Path(local_app) / "Programs" / "Ampchor" / "resources" / "ffmpeg-libs" / "win32" / "bin" / "ffprobe.exe")
-        candidates.append(Path(r"C:\Program Files\Jellyfin\Server\ffprobe.exe"))
-        which_fp = shutil.which("ffprobe")
-        if which_fp:
-            candidates.append(Path(which_fp))
-        for c in candidates:
-            if c.exists() and c.is_file():
-                return c
-        return Path(os.path.expandvars(cfg_fp or r"C:\Program Files\Jellyfin\Server\ffprobe.exe"))
+            probe_name = "ffprobe.exe" if IS_WINDOWS else "ffprobe"
+            candidates.append(str(self.ffmpeg_path.parent / probe_name))
+        if IS_WINDOWS:
+            local_app = os.environ.get("LOCALAPPDATA", "")
+            if local_app:
+                candidates.append(str(Path(local_app) / "Programs" / "Ampchor" / "resources" / "ffmpeg-libs" / "win32" / "bin" / "ffprobe.exe"))
+            candidates.append(r"C:\Program Files\Jellyfin\Server\ffprobe.exe")
+        elif IS_MACOS:
+            candidates.extend([
+                "/Applications/Ampchor.app/Contents/Resources/ffmpeg-libs/darwin/bin/ffprobe",
+                "/opt/homebrew/bin/ffprobe",
+                "/usr/local/bin/ffprobe",
+            ])
+        else:
+            candidates.extend([
+                "/usr/lib/jellyfin-ffmpeg/ffprobe",
+                "/usr/bin/ffprobe",
+                "/usr/local/bin/ffprobe",
+            ])
+        found = find_binary(candidates, cli_name="ffprobe")
+        if found:
+            return found
+        return Path(expand_path(cfg_fp or ("C:\\Program Files\\Jellyfin\\Server\\ffprobe.exe" if IS_WINDOWS else "ffprobe")))
 
     def _detect_encoders(self) -> List[str]:
         if not self.ffmpeg_path:
@@ -207,11 +236,18 @@ class MediaCompressor:
                 capture_output=True,
                 text=True,
                 timeout=10,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                **popen_no_window_kwargs(),
             )
             out = proc.stdout + "\n" + proc.stderr
-            wanted = ["hevc_amf", "hevc_nvenc", "hevc_qsv", "libx265", "libsvtav1"]
-            return [enc for enc in wanted if re.search(rf"\b{enc}\b", out)]
+            wanted = ["hevc_amf", "hevc_videotoolbox", "hevc_nvenc", "hevc_qsv", "hevc_vaapi", "libx265", "libsvtav1"]
+            available = [enc for enc in wanted if re.search(rf"\b{enc}\b", out)]
+            if not IS_MACOS and "hevc_videotoolbox" in available:
+                available.remove("hevc_videotoolbox")
+            if IS_MACOS and "hevc_amf" in available:
+                available.remove("hevc_amf")
+            if (not IS_LINUX or not Path("/dev/dri/renderD128").exists()) and "hevc_vaapi" in available:
+                available.remove("hevc_vaapi")
+            return available
         except Exception:
             return []
 
@@ -266,7 +302,7 @@ class MediaCompressor:
                 capture_output=True,
                 text=True,
                 timeout=15,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                **popen_no_window_kwargs(),
             )
             if proc.returncode != 0 or not proc.stdout.strip():
                 return None
@@ -315,7 +351,7 @@ class MediaCompressor:
             lib_cfg = self.config.get("media_libraries", {}).get(lib_key)
             if not lib_cfg:
                 continue
-            root = Path(lib_cfg["path"])
+            root = Path(expand_path(lib_cfg["path"]))
             if not root.exists():
                 continue
             for dirpath, dirnames, filenames in os.walk(root):
@@ -325,7 +361,7 @@ class MediaCompressor:
                     dirnames[:] = []
                     continue
                 for fn in filenames:
-                    if fn.startswith("00_lg_canary_") or ".lg_compressing." in fn:
+                    if fn.startswith(("00_lg_canary_", ".00_lg_canary_")) or ".lg_compressing." in fn:
                         continue
                     fp = dp / fn
                     if fp.suffix.lower() not in self.video_exts:
@@ -493,7 +529,7 @@ class MediaCompressor:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                **popen_no_window_kwargs(),
             )
             self._current_proc = proc
             if proc.stdout:

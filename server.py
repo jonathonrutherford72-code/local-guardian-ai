@@ -25,6 +25,7 @@ sys.path.insert(0, str(BASE_DIR))
 from ai_engine import LocalAIEngine
 from media_compressor import MediaCompressor
 from media_organizer import MediaOrganizer
+from platform_utils import IS_LINUX, IS_MACOS, IS_WINDOWS, OS_DISPLAY_NAME, get_storage_stats
 from ransomware_canary import (
     RansomwareCanary,
     resume_process_pid,
@@ -38,9 +39,39 @@ from services_manager import ServicesManager
 from threat_intel import ThreatIntelDB
 
 
+def _build_posix_default_config(template: Dict[str, Any]) -> Dict[str, Any]:
+    """Adapts config.example.json defaults cleanly for macOS & Linux on first launch."""
+    home = Path.home()
+    movies_dir = home / "Movies" if IS_MACOS else (home / "Videos" / "Movies")
+    tv_dir = home / "Movies" / "TV" if IS_MACOS else (home / "Videos" / "TV")
+    anime_dir = home / "Movies" / "Anime" if IS_MACOS else (home / "Videos" / "Anime")
+    manga_dir = home / "Documents" / "Manga"
+    dl_dir = home / "Downloads"
+    cfg = dict(template)
+    cfg["ffprobe_path"] = "ffprobe"
+    cfg["ffmpeg_path"] = "ffmpeg"
+    cfg["mpcmdrun_path"] = ""
+    cfg["drive_labels"] = {"/": f"{OS_DISPLAY_NAME} System"}
+    cfg["security_scan_paths"] = [str(dl_dir), str(movies_dir), str(tv_dir), str(anime_dir)]
+    cfg["media_libraries"] = {
+        "movies": {
+            "path": str(movies_dir),
+            "label": "Movies",
+            "collections_subdir": "Collections",
+            "subtitle_archive_path": str(movies_dir / "_Subtitles Archive"),
+        },
+        "tv": {"path": str(tv_dir), "label": "TV Shows"},
+        "anime": {"path": str(anime_dir), "label": "Anime", "manga_target": str(manga_dir)},
+    }
+    return cfg
+
+
 def load_config() -> Dict[str, Any]:
     if not CONFIG_PATH.exists() and EXAMPLE_CONFIG_PATH.exists():
-        shutil.copy2(str(EXAMPLE_CONFIG_PATH), str(CONFIG_PATH))
+        tpl = json.loads(EXAMPLE_CONFIG_PATH.read_text(encoding="utf-8"))
+        if not IS_WINDOWS:
+            tpl = _build_posix_default_config(tpl)
+        CONFIG_PATH.write_text(json.dumps(tpl, indent=2), encoding="utf-8")
     cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
     for key, default_rel in (("quarantine_dir", "quarantine"), ("reports_dir", "reports")):
         raw = cfg.get(key, default_rel)
@@ -51,33 +82,7 @@ def load_config() -> Dict[str, Any]:
 
 
 def get_drive_stats(config: Dict[str, Any]) -> List[Dict[str, Any]]:
-    drive_labels: Dict[str, str] = {"C:\\": "System"}
-    custom_labels = config.get("drive_labels", {})
-    for key, lib in config.get("media_libraries", {}).items():
-        lib_path = lib.get("path", "")
-        if len(lib_path) >= 2 and lib_path[1] == ":":
-            root = f"{lib_path[0].upper()}:\\"
-            drive_labels[root] = custom_labels.get(root, lib.get("label", key.title()))
-    for root_k, lbl in custom_labels.items():
-        drive_labels[root_k] = lbl
-
-    drives = []
-    for root, label in drive_labels.items():
-        if not os.path.exists(root):
-            continue
-        try:
-            usage = shutil.disk_usage(root)
-            drives.append({
-                "drive": root,
-                "label": label,
-                "total_gb": round(usage.total / (1024 ** 3), 1),
-                "used_gb": round(usage.used / (1024 ** 3), 1),
-                "free_gb": round(usage.free / (1024 ** 3), 1),
-                "used_pct": round((usage.used / usage.total) * 100, 1) if usage.total else 0,
-            })
-        except Exception:
-            pass
-    return drives
+    return get_storage_stats(config)
 
 
 class JobManager:
@@ -123,6 +128,20 @@ class JobManager:
     def get_job(self, job_id: str) -> Dict[str, Any]:
         with self._lock:
             return self.jobs.get(job_id, {"id": job_id, "status": "not_found"})
+
+    def get_running_jobs(self) -> List[Dict[str, Any]]:
+        with self._lock:
+            active = []
+            for j in self.jobs.values():
+                if j.get("status") == "running":
+                    last_log = j["logs"][-1] if j.get("logs") else ""
+                    active.append({
+                        "id": j["id"],
+                        "kind": j["kind"],
+                        "started_at": j["started_at"],
+                        "last_log": last_log,
+                    })
+            return active
 
 
 CONFIG = load_config()
@@ -189,6 +208,34 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send_file(STATIC_DIR / "logo.png", "image/png")
             return
 
+        if path == "/api/activity":
+            ai_act = AI.get_activity()
+            running_jobs = JOBS.get_running_jobs()
+            cmp_q = COMPRESSOR.get_status().get("queue", {})
+            sh_st = SHIELD.get_status()
+            self._send_json({
+                "ai": ai_act,
+                "running_jobs": running_jobs,
+                "compressor": {
+                    "running": bool(cmp_q.get("running")),
+                    "current_file": cmp_q.get("current_file", ""),
+                    "current_pct": cmp_q.get("current_pct", 0.0),
+                    "current_speed": cmp_q.get("current_speed", ""),
+                    "completed_files": cmp_q.get("completed_files", 0),
+                    "total_files": cmp_q.get("total_files", 0),
+                    "total_saved_human": cmp_q.get("total_saved_human", "0 B"),
+                },
+                "shield": {
+                    "running": sh_st.get("running", False),
+                    "files_inspected": sh_st.get("files_inspected", 0),
+                    "open_alerts": sh_st.get("open_alerts", 0),
+                    "last_sweep_at": sh_st.get("last_sweep_at", ""),
+                },
+                "canary_healthy": len(CANARY.deployed_canaries) - len(CANARY.triggered_ids),
+                "canary_total": len(CANARY.deployed_canaries),
+            })
+            return
+
         if path == "/api/status":
             reports_dir = Path(CONFIG["reports_dir"])
             recent_reports = []
@@ -205,6 +252,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
             svc_state = SERVICES.get_all_status()
             self._send_json({
                 "app_name": CONFIG.get("app_name", "Local Guardian AI"),
+                "platform": {
+                    "os_name": OS_DISPLAY_NAME,
+                    "is_windows": IS_WINDOWS,
+                    "is_macos": IS_MACOS,
+                    "is_linux": IS_LINUX,
+                },
                 "ai": AI.get_status(),
                 "defender": SECURITY.get_defender_status(),
                 "policies": INTEL.get_policy_summary(),
@@ -324,7 +377,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/security/update-defender":
-            job_id = JOBS.start_job("Defender Signature Update", lambda log_cb=None: SECURITY.update_defender_definitions())
+            eng = SECURITY._av_engine_name()
+            job_id = JOBS.start_job(f"{eng} Signature Update", lambda log_cb=None: SECURITY.update_defender_definitions())
             self._send_json({"job_id": job_id})
             return
 
@@ -546,12 +600,18 @@ class DashboardHandler(BaseHTTPRequestHandler):
             libraries = body.get("libraries", ["movies", "tv", "anime"])
             deep_ffprobe = bool(body.get("deep_ffprobe", False))
             use_ai = bool(body.get("use_ai", True))
+            find_duplicates = bool(body.get("find_duplicates", True))
+            clean_junk = bool(body.get("clean_junk", True))
+            organize_folders = bool(body.get("organize_folders", True))
             job_id = JOBS.start_job(
                 "Media Library Preview",
                 MEDIA.build_preview_plan,
                 libraries=libraries,
                 deep_ffprobe=deep_ffprobe,
                 use_ai=use_ai,
+                find_duplicates=find_duplicates,
+                clean_junk=clean_junk,
+                organize_folders=organize_folders,
             )
             self._send_json({"job_id": job_id})
             return

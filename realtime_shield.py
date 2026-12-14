@@ -13,7 +13,7 @@ Mode: Alert & Hold for 1-Click Approval
 
 import json
 import os
-import subprocess
+import tempfile
 import threading
 import time
 import uuid
@@ -21,6 +21,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from platform_utils import expand_path, is_same_or_subpath, send_desktop_notification
 from ransomware_canary import RansomwareCanary
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -31,37 +32,8 @@ def _now_iso() -> str:
 
 
 def send_windows_notification(title: str, message: str) -> None:
-    """Fires a non-blocking native Windows notification balloon without external packages."""
-    safe_title = title.replace("'", "''")[:80]
-    safe_msg = message.replace("'", "''")[:200]
-    ico_file = BASE_DIR / "static" / "favicon.ico"
-    icon_expr = (
-        f"New-Object System.Drawing.Icon('{str(ico_file).replace(chr(39), chr(39)+chr(39))}')"
-        if ico_file.exists()
-        else "[System.Drawing.SystemIcons]::Shield"
-    )
-    ps = (
-        "Add-Type -AssemblyName System.Windows.Forms; "
-        "Add-Type -AssemblyName System.Drawing; "
-        "$n = New-Object System.Windows.Forms.NotifyIcon; "
-        f"$n.Icon = {icon_expr}; "
-        "$n.BalloonTipIcon = [System.Windows.Forms.ToolTipIcon]::Warning; "
-        f"$n.BalloonTipTitle = '{safe_title}'; "
-        f"$n.BalloonTipText = '{safe_msg}'; "
-        "$n.Visible = $true; "
-        "$n.ShowBalloonTip(7000); "
-        "Start-Sleep -Seconds 8; "
-        "$n.Dispose()"
-    )
-    try:
-        subprocess.Popen(
-            ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-    except Exception:
-        pass
+    """Cross-platform desktop notification wrapper (Windows NotifyIcon / macOS osascript / Linux notify-send)."""
+    send_desktop_notification(title, message, icon_path=BASE_DIR / "static" / "favicon.ico")
 
 
 class RealTimeShield:
@@ -100,11 +72,11 @@ class RealTimeShield:
             pass
 
     def get_watched_paths(self) -> List[Path]:
-        candidates: List[str] = list(self.config.get("security_scan_paths", []))
+        candidates: List[str] = [expand_path(c) for c in self.config.get("security_scan_paths", []) if c]
         dl = str(Path.home() / "Downloads")
         if dl not in candidates:
             candidates.append(dl)
-        tmp = os.environ.get("TEMP", "")
+        tmp = tempfile.gettempdir()
         if tmp and tmp not in candidates:
             candidates.append(tmp)
         paths: List[Path] = []
@@ -121,17 +93,22 @@ class RealTimeShield:
     def _iter_watched_files(self, roots: List[Path], watched_exts: set) -> List[Path]:
         results: List[Path] = []
         for root in roots:
-            # Keep TEMP shallow (depth 2) and media/Downloads shallow (depth 3) for ultra-low CPU
+            # Keep TEMP/tmp shallow (depth 1) and media/Downloads shallow (depth 3) for ultra-low CPU
             base_depth = len(root.parts)
-            max_depth = 1 if root.name.lower() == "temp" else 3
+            max_depth = 1 if root.name.lower() in {"temp", "tmp"} else 3
             for dirpath, dirnames, filenames in os.walk(root):
                 cur = Path(dirpath)
                 depth = len(cur.parts) - base_depth
                 dirnames[:] = [
                     d for d in dirnames
-                    if depth < max_depth and d.lower() not in {"$recycle.bin", "system volume information", "windowsapps", "xbox", "collections"}
+                    if depth < max_depth and d.lower() not in {
+                        "$recycle.bin", "system volume information", "windowsapps",
+                        "xbox", "collections", ".trash", ".git", "node_modules",
+                    }
                 ]
                 for fn in filenames:
+                    if fn.startswith(("00_lg_canary_", ".00_lg_canary_")):
+                        continue
                     ext = Path(fn).suffix.lower()
                     if ext in watched_exts:
                         results.append(cur / fn)
@@ -197,11 +174,11 @@ class RealTimeShield:
                     pass
 
     def _sweep(self, roots: List[Path], watched_exts: set) -> None:
-        media_roots = {
-            os.path.normcase(lib.get("path", ""))
+        media_roots = [
+            expand_path(lib.get("path", ""))
             for lib in self.config.get("media_libraries", {}).values()
             if lib.get("path")
-        }
+        ]
         current_files = self._iter_watched_files(roots, watched_exts)
         self.last_sweep_at = _now_iso()
 
@@ -236,7 +213,7 @@ class RealTimeShield:
                 continue
 
             finding = scan.get("finding", {})
-            in_media = any(norm.startswith(mr + "\\") for mr in media_roots if mr)
+            in_media = any(is_same_or_subpath(str(f), mr) for mr in media_roots if mr)
             indicators = finding.get("indicators", [])
             risk = finding.get("risk_level", "Benign")
 

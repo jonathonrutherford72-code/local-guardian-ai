@@ -9,11 +9,22 @@ import json
 import os
 import re
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+
+from platform_utils import (
+    IS_LINUX,
+    IS_MACOS,
+    IS_WINDOWS,
+    OS_DISPLAY_NAME,
+    find_binary,
+    popen_no_window_kwargs,
+)
 
 
 class LocalAIEngine:
@@ -21,6 +32,28 @@ class LocalAIEngine:
         self.config = config
         self.base_url = config.get("ollama_url", "http://127.0.0.1:11434").rstrip("/")
         self.model = config.get("ollama_model", "huihui_ai/qwen3-abliterated:8b")
+        self._activity_lock = threading.Lock()
+        self._busy = False
+        self._current_task = ""
+        self._task_started_ts: float = 0.0
+        self._last_task = "Idle"
+        self._last_finished_at = ""
+        self._last_duration_sec: float = 0.0
+        self._completed_calls = 0
+
+    def get_activity(self) -> Dict[str, Any]:
+        with self._activity_lock:
+            elapsed = round(time.time() - self._task_started_ts, 1) if self._busy and self._task_started_ts else 0.0
+            return {
+                "busy": self._busy,
+                "model": self.model,
+                "current_task": self._current_task if self._busy else "",
+                "elapsed_sec": elapsed,
+                "last_task": self._last_task,
+                "last_finished_at": self._last_finished_at,
+                "last_duration_sec": self._last_duration_sec,
+                "completed_calls": self._completed_calls,
+            }
 
     def set_model(self, model_name: str) -> None:
         self.model = model_name
@@ -64,17 +97,34 @@ class LocalAIEngine:
         status = self.get_status()
         if status["online"]:
             return True
-        candidates = [
-            Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe",
-            Path(os.environ.get("ProgramFiles", "")) / "Ollama" / "ollama.exe",
-        ]
-        exe = next((str(p) for p in candidates if p.exists()), "ollama")
+        if IS_WINDOWS:
+            candidates = [
+                str(Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe"),
+                str(Path(os.environ.get("ProgramFiles", "")) / "Ollama" / "ollama.exe"),
+            ]
+        elif IS_MACOS:
+            candidates = [
+                "/Applications/Ollama.app/Contents/Resources/ollama",
+                "/opt/homebrew/bin/ollama",
+                "/usr/local/bin/ollama",
+            ]
+        else:
+            candidates = [
+                "/usr/local/bin/ollama",
+                "/usr/bin/ollama",
+                "~/.local/bin/ollama",
+            ]
+        found = find_binary(candidates, cli_name="ollama")
+        exe = str(found) if found else "ollama"
         try:
+            extra_kw = popen_no_window_kwargs()
+            if not IS_WINDOWS:
+                extra_kw["start_new_session"] = True
             subprocess.Popen(
                 [exe, "serve"],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                **extra_kw,
             )
             for _ in range(10):
                 time.sleep(0.5)
@@ -91,6 +141,7 @@ class LocalAIEngine:
         json_mode: bool = False,
         temperature: float = 0.1,
         timeout: int = 90,
+        task_label: str = "Generating response",
     ) -> Optional[str]:
         payload: Dict[str, Any] = {
             "model": self.model,
@@ -106,6 +157,11 @@ class LocalAIEngine:
         if json_mode:
             payload["format"] = "json"
             payload["think"] = False
+        t0 = time.time()
+        with self._activity_lock:
+            self._busy = True
+            self._current_task = task_label
+            self._task_started_ts = t0
         try:
             res = self._http_json("/api/generate", payload=payload, timeout=timeout)
             text = res.get("response", "").strip()
@@ -114,6 +170,16 @@ class LocalAIEngine:
             return text
         except Exception:
             return None
+        finally:
+            dur = round(time.time() - t0, 1)
+            with self._activity_lock:
+                self._busy = False
+                self._current_task = ""
+                self._task_started_ts = 0.0
+                self._last_task = task_label
+                self._last_finished_at = datetime.now().strftime("%H:%M:%S")
+                self._last_duration_sec = dur
+                self._completed_calls += 1
 
     def _parse_json_safe(self, text: Optional[str]) -> Optional[Dict[str, Any]]:
         if not text:
@@ -130,16 +196,16 @@ class LocalAIEngine:
         return None
 
     def analyze_security_finding(self, finding: Dict[str, Any]) -> Dict[str, Any]:
-        """Use local Qwen 2.5 7B to explain and rate a security finding in plain English."""
+        """Use local LLM to explain and rate a security finding in plain English."""
         system_prompt = (
-            "You are a careful local Windows cybersecurity analyst. "
+            f"You are a careful local {OS_DISPLAY_NAME} cybersecurity analyst. "
             "Analyze the provided file, process, or startup item metadata and return ONLY valid JSON with keys: "
             "risk_level (one of: Critical, High, Medium, Low, Benign), "
             "verdict (short 3-7 word summary), "
             "explanation (1-2 plain-English sentences explaining why it is suspicious or likely safe), "
             "recommended_action (one of: Quarantine, Defender Remove, Disable Startup, Review Manually, Keep/Ignore). "
-            "Be conservative: never tell the user to delete legitimate signed Microsoft or well-known software. "
-            "Treat unsigned executables, double-extension fakes (e.g. .mkv.exe), obfuscated scripts, or executables "
+            "Be conservative: never tell the user to delete legitimate signed OS or well-known software. "
+            "Treat unsigned executables, double-extension fakes (e.g. .mkv.exe or .mkv.sh), obfuscated scripts, or executables "
             "hiding inside Movies/TV/Anime folders as High or Critical."
         )
         compact = {
@@ -160,6 +226,7 @@ class LocalAIEngine:
             json_mode=True,
             temperature=0.05,
             timeout=90,
+            task_label=f"Security triage: {finding.get('name', 'item')}",
         )
         parsed = self._parse_json_safe(raw)
         if parsed and parsed.get("risk_level") in {"Critical", "High", "Medium", "Low", "Benign"}:
@@ -233,20 +300,28 @@ class LocalAIEngine:
             json_mode=True,
             temperature=0.05,
             timeout=90,
+            task_label=f"Classifying {library_type}: {item_name[:48]}",
         )
         return self._parse_json_safe(raw)
 
     def chat(self, user_message: str, context_summary: str = "") -> Dict[str, Any]:
         system_prompt = (
-            "You are Local Guardian AI, a helpful, honest local Windows security and Jellyfin media library assistant "
-            f"running completely offline on the user's PC via Ollama ({self.model}). "
-            "Give concise, accurate, practical answers. Never recommend deleting critical Windows system files. "
+            f"You are Local Guardian AI, a helpful, honest local {OS_DISPLAY_NAME} security and media library assistant "
+            f"running completely offline on the user's computer via Ollama ({self.model}). "
+            "Give concise, accurate, practical answers. Never recommend deleting critical OS system files. "
             "Remind the user that subtitles (.srt/.ass/.sub) and audio tracks are always protected."
         )
         prompt = user_message
         if context_summary:
             prompt = f"Current PC & Library Snapshot:\n{context_summary}\n\nUser question:\n{user_message}"
-        reply = self.generate(prompt=prompt, system=system_prompt, json_mode=False, temperature=0.3, timeout=120)
+        reply = self.generate(
+            prompt=prompt,
+            system=system_prompt,
+            json_mode=False,
+            temperature=0.3,
+            timeout=120,
+            task_label="Answering Local AI chat",
+        )
         if reply is None:
             return {
                 "ok": False,

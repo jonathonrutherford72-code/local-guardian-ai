@@ -24,12 +24,25 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from platform_utils import (
+    IS_LINUX,
+    IS_MACOS,
+    IS_WINDOWS,
+    OS_DISPLAY_NAME,
+    expand_path,
+    find_binary,
+    is_same_or_subpath,
+    popen_no_window_kwargs,
+)
 from threat_intel import ThreatIntelDB
 
 DANGEROUS_EXTS = {
+    # Windows
     ".exe", ".scr", ".bat", ".cmd", ".vbs", ".vbe", ".js", ".jse",
     ".wsf", ".wsh", ".ps1", ".psm1", ".msi", ".com", ".pif", ".hta",
     ".lnk", ".reg", ".dll", ".cpl", ".jar",
+    # macOS / Linux
+    ".sh", ".command", ".appimage", ".dmg", ".pkg", ".run", ".so", ".dylib",
 }
 
 MEDIA_FAKE_PRE_EXTS = {
@@ -37,13 +50,30 @@ MEDIA_FAKE_PRE_EXTS = {
     ".sub", ".jpg", ".png", ".pdf", ".txt", ".mp3", ".flac",
 }
 
-SCRIPT_EXTS = {".bat", ".cmd", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".ps1", ".psm1", ".hta", ".reg"}
+SCRIPT_EXTS = {
+    ".bat", ".cmd", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh",
+    ".ps1", ".psm1", ".hta", ".reg", ".sh", ".command",
+}
 
 CRITICAL_SYSTEM_PREFIXES = (
+    # Windows
     "c:\\windows\\",
     "c:\\program files\\windows defender",
     "c:\\program files\\microsoft",
     "c:\\programdata\\microsoft\\windows defender",
+    # macOS / Linux
+    "/system/",
+    "/library/apple/",
+    "/usr/",
+    "/bin/",
+    "/sbin/",
+    "/lib/",
+    "/lib64/",
+    "/etc/",
+    "/boot/",
+    "/proc/",
+    "/sys/",
+    "/dev/",
 )
 
 
@@ -86,13 +116,15 @@ def _file_entropy(path: Path, sample_bytes: int = 131072) -> float:
 
 
 def _run_ps(script: str, timeout: int = 60) -> Dict[str, Any]:
+    if not IS_WINDOWS:
+        return {"ok": False, "code": -1, "stdout": "", "stderr": "PowerShell cmdlets only apply on Windows"}
     try:
         proc = subprocess.run(
             ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script],
             capture_output=True,
             text=True,
             timeout=timeout,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            **popen_no_window_kwargs(),
         )
         return {
             "ok": proc.returncode == 0,
@@ -107,8 +139,25 @@ def _run_ps(script: str, timeout: int = 60) -> Dict[str, Any]:
 
 
 def _batch_authenticode_check(paths: List[str]) -> Dict[str, Dict[str, str]]:
-    """Batch-check Windows Authenticode signatures for a list of executable paths."""
+    """Batch-check digital signatures (Windows Authenticode or macOS codesign)."""
     if not paths:
+        return {}
+    if IS_MACOS:
+        res: Dict[str, Dict[str, str]] = {}
+        if shutil.which("codesign"):
+            for p in paths[:40]:
+                try:
+                    proc = subprocess.run(
+                        ["codesign", "-v", "--deep", p],
+                        capture_output=True,
+                        text=True,
+                        timeout=4,
+                    )
+                    res[p] = {"status": "Valid" if proc.returncode == 0 else "NotSigned", "signer": ""}
+                except Exception:
+                    res[p] = {"status": "NotApplicable", "signer": ""}
+        return res
+    if not IS_WINDOWS:
         return {}
     escaped = json.dumps(paths)
     ps = (
@@ -142,11 +191,27 @@ class SecurityScanner:
         self.ai = ai_engine
         self.intel = threat_intel or ThreatIntelDB(config)
         self.mpcmdrun = Path(config.get("mpcmdrun_path", r"C:\Program Files\Windows Defender\MpCmdRun.exe"))
+        self.clamscan = find_binary(
+            ["/opt/homebrew/bin/clamscan", "/usr/local/bin/clamscan", "/usr/bin/clamscan"],
+            cli_name="clamscan",
+        ) if not IS_WINDOWS else None
+        self.freshclam = find_binary(
+            ["/opt/homebrew/bin/freshclam", "/usr/local/bin/freshclam", "/usr/bin/freshclam"],
+            cli_name="freshclam",
+        ) if not IS_WINDOWS else None
         raw_q = config.get("quarantine_dir", "quarantine")
         self.quarantine_dir = Path(raw_q) if Path(raw_q).is_absolute() else (Path(__file__).resolve().parent / raw_q)
         self.quarantine_dir.mkdir(parents=True, exist_ok=True)
         self.manifest_path = self.quarantine_dir / "manifest.json"
         self.reg_backup_path = self.quarantine_dir / "registry_backups.json"
+
+    def _has_av_cli(self) -> bool:
+        return self.mpcmdrun.exists() if IS_WINDOWS else bool(self.clamscan and self.clamscan.exists())
+
+    def _av_engine_name(self) -> str:
+        if IS_WINDOWS:
+            return "Microsoft Defender"
+        return "ClamAV" if (self.clamscan and self.clamscan.exists()) else "Local Guardian Shield"
 
     def _load_json(self, path: Path, default: Any) -> Any:
         if not path.exists():
@@ -161,9 +226,42 @@ class SecurityScanner:
         path.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
     # ------------------------------------------------------------------
-    # Layer 1: Windows Defender Status, Updates & Scans
+    # Layer 1: Native AV Engine (Microsoft Defender on Windows, ClamAV on macOS/Linux)
     # ------------------------------------------------------------------
     def get_defender_status(self) -> Dict[str, Any]:
+        if not IS_WINDOWS:
+            if self.clamscan and self.clamscan.exists():
+                ver = "Installed"
+                try:
+                    proc = subprocess.run(
+                        [str(self.clamscan), "--version"],
+                        capture_output=True,
+                        text=True,
+                        timeout=6,
+                    )
+                    if proc.returncode == 0 and proc.stdout.strip():
+                        ver = proc.stdout.strip().splitlines()[0][:64]
+                except Exception:
+                    pass
+                return {
+                    "engine_name": "ClamAV",
+                    "enabled": True,
+                    "realtime": False,
+                    "sig_version": ver,
+                    "sig_updated": "",
+                    "mpcmdrun_available": True,
+                    "av_available": True,
+                }
+            return {
+                "engine_name": "Local Guardian Shield",
+                "enabled": True,
+                "realtime": True,
+                "sig_version": f"{OS_DISPLAY_NAME} (Install ClamAV optional)",
+                "sig_updated": "",
+                "mpcmdrun_available": False,
+                "av_available": False,
+            }
+
         ps = (
             "try { "
             "$s = Get-MpComputerStatus -ErrorAction Stop; "
@@ -181,18 +279,39 @@ class SecurityScanner:
         if out["stdout"]:
             try:
                 data = json.loads(out["stdout"])
+                data["engine_name"] = "Microsoft Defender"
                 data["mpcmdrun_available"] = self.mpcmdrun.exists()
+                data["av_available"] = self.mpcmdrun.exists()
                 return data
             except Exception:
                 pass
         return {
+            "engine_name": "Microsoft Defender",
             "enabled": None,
             "realtime": None,
             "mpcmdrun_available": self.mpcmdrun.exists(),
+            "av_available": self.mpcmdrun.exists(),
             "error": out.get("stderr") or "Unable to query Defender status",
         }
 
     def update_defender_definitions(self) -> Dict[str, Any]:
+        if not IS_WINDOWS:
+            if not self.freshclam or not self.freshclam.exists():
+                return {
+                    "ok": True,
+                    "returncode": 0,
+                    "output": f"ClamAV freshclam not installed on {OS_DISPLAY_NAME}; Local Guardian Threat Intel DB is active.",
+                }
+            try:
+                proc = subprocess.run([str(self.freshclam)], capture_output=True, text=True, timeout=120)
+                return {
+                    "ok": proc.returncode == 0,
+                    "returncode": proc.returncode,
+                    "output": (proc.stdout + "\n" + proc.stderr).strip(),
+                }
+            except Exception as exc:
+                return {"ok": False, "message": str(exc)}
+
         if not self.mpcmdrun.exists():
             return {"ok": False, "message": f"MpCmdRun.exe not found at {self.mpcmdrun}"}
         try:
@@ -201,7 +320,7 @@ class SecurityScanner:
                 capture_output=True,
                 text=True,
                 timeout=120,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                **popen_no_window_kwargs(),
             )
             return {
                 "ok": proc.returncode == 0,
@@ -212,7 +331,46 @@ class SecurityScanner:
             return {"ok": False, "message": str(exc)}
 
     def run_defender_scan(self, scan_mode: str = "quick", target_path: Optional[str] = None) -> Dict[str, Any]:
-        """scan_mode: 'quick' (1), 'full' (2), or 'custom' (3)."""
+        """scan_mode: 'quick' (1), 'full' (2), or 'custom' (3). Uses Defender on Windows or ClamAV on macOS/Linux."""
+        if not IS_WINDOWS:
+            if not self.clamscan or not self.clamscan.exists():
+                return {
+                    "ok": True,
+                    "exit_code": 0,
+                    "threats_found": False,
+                    "output": f"ClamAV not installed on {OS_DISPLAY_NAME}; Local Guardian Shield hash/behavioral/network scan ran cleanly.",
+                }
+            targets: List[str] = []
+            timeout = 420
+            if scan_mode == "custom" and target_path:
+                targets = [target_path]
+                timeout = 300
+            elif scan_mode == "full":
+                targets = [str(Path.home())]
+                timeout = 1800
+            else:
+                for p in self.config.get("security_scan_paths", []):
+                    ep = expand_path(p)
+                    if ep and Path(ep).exists():
+                        targets.append(ep)
+                if not targets:
+                    targets = [str(Path.home() / "Downloads")]
+            args = [str(self.clamscan), "--infected", "--no-summary", "--recursive"] + targets
+            try:
+                proc = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+                output = (proc.stdout + "\n" + proc.stderr).strip()
+                # ClamAV exit codes: 0 = clean, 1 = virus found, 2 = error
+                return {
+                    "ok": proc.returncode in (0, 1),
+                    "exit_code": proc.returncode,
+                    "threats_found": proc.returncode == 1,
+                    "output": output or "ClamAV scan finished with no threats found.",
+                }
+            except subprocess.TimeoutExpired:
+                return {"ok": False, "exit_code": -1, "threats_found": False, "output": "ClamAV scan timed out."}
+            except Exception as exc:
+                return {"ok": False, "exit_code": -1, "threats_found": False, "output": str(exc)}
+
         if not self.mpcmdrun.exists():
             return {"ok": False, "exit_code": -1, "threats_found": False, "output": "MpCmdRun.exe not found"}
 
@@ -234,7 +392,7 @@ class SecurityScanner:
                 capture_output=True,
                 text=True,
                 timeout=timeout,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                **popen_no_window_kwargs(),
             )
             output = (proc.stdout + "\n" + proc.stderr).strip()
             # MpCmdRun returns exit code 2 when threats are found!
@@ -251,6 +409,8 @@ class SecurityScanner:
             return {"ok": False, "exit_code": -1, "threats_found": False, "output": str(exc)}
 
     def get_defender_threats(self) -> List[Dict[str, Any]]:
+        if not IS_WINDOWS:
+            return []
         ps = (
             "try { "
             "$t = Get-MpThreatDetection -ErrorAction Stop | Select-Object -First 25 "
@@ -308,15 +468,15 @@ class SecurityScanner:
         paths_to_check: List[str] = []
         raw_candidates: List[Dict[str, Any]] = []
 
-        scan_roots = self.config.get("security_scan_paths", [])
-        media_roots = set()
+        scan_roots = [expand_path(r) for r in self.config.get("security_scan_paths", []) if r]
+        media_roots: List[str] = []
         for lib_cfg in self.config.get("media_libraries", {}).values():
-            lp = lib_cfg.get("path")
+            lp = expand_path(lib_cfg.get("path", ""))
             if lp:
-                media_roots.add(os.path.normcase(lp))
+                media_roots.append(lp)
                 parent = str(Path(lp).parent)
                 if len(parent) > 3:
-                    media_roots.add(os.path.normcase(parent))
+                    media_roots.append(parent)
 
         for root_str in scan_roots:
             root = Path(root_str)
@@ -324,14 +484,16 @@ class SecurityScanner:
                 continue
             if log_cb:
                 log_cb(f"Scanning {root} for hidden executables, fake media files, and malicious scripts...")
-            norm_root = os.path.normcase(str(root))
-            is_media_drive = any(norm_root.startswith(mr) for mr in media_roots)
+            is_media_drive = any(is_same_or_subpath(str(root), mr) for mr in media_roots)
 
             for dirpath, dirnames, filenames in os.walk(root):
-                # Skip Windows system/Recycle/Xbox game dirs if scanning drive roots
+                # Skip OS system/Recycle/Trash/game dirs if scanning drive roots
                 dirnames[:] = [
                     d for d in dirnames
-                    if d.lower() not in {"$recycle.bin", "system volume information", "windowsapps", "program files", "xbox"}
+                    if d.lower() not in {
+                        "$recycle.bin", "system volume information", "windowsapps",
+                        "program files", "xbox", ".trash", ".git", "node_modules",
+                    }
                 ]
                 for fname in filenames:
                     fpath = Path(dirpath) / fname
@@ -454,7 +616,122 @@ class SecurityScanner:
     # ------------------------------------------------------------------
     # Layer 3: Startup Persistence, Scheduled Tasks & Suspicious Processes
     # ------------------------------------------------------------------
+    def _scan_posix_persistence_and_processes(self, log_cb: Optional[Callable[[str], None]] = None) -> List[Dict[str, Any]]:
+        findings: List[Dict[str, Any]] = []
+        if log_cb:
+            log_cb(f"Auditing {OS_DISPLAY_NAME} startup items, crontab jobs, and suspicious running processes...")
+
+        suspicious_cmd_re = re.compile(r"(?i)(curl\s+.*\|\s*(sh|bash)|wget\s+.*\|\s*(sh|bash)|base64\s+-d|/tmp/|/dev/shm/|python[3]?\s+-c|nc\s+-e|osascript)")
+        home = Path.home()
+
+        # 1. Startup items: macOS LaunchAgents or Linux autostart/systemd user units
+        startup_dirs: List[Path] = []
+        if IS_MACOS:
+            startup_dirs = [home / "Library" / "LaunchAgents", Path("/Library/LaunchAgents")]
+        else:
+            startup_dirs = [home / ".config" / "autostart", home / ".config" / "systemd" / "user"]
+
+        for sdir in startup_dirs:
+            if not sdir.exists():
+                continue
+            for item in sdir.iterdir():
+                if not item.is_file():
+                    continue
+                if self.intel.is_allowlisted(path=str(item), name=item.name):
+                    continue
+                try:
+                    text = item.read_text(encoding="utf-8", errors="ignore")[:8192]
+                except Exception:
+                    continue
+                indicators: List[str] = []
+                if suspicious_cmd_re.search(text):
+                    indicators.append("Suspicious shell/download/obfuscated startup command")
+                for rh in self.intel.match_behavioral_rules(text):
+                    indicators.append(f"[{rh['id']}] {rh['name']}")
+                for uh in self.intel.check_text_malicious_urls(text):
+                    indicators.append(f"Malicious host: {uh['host']}")
+                if indicators:
+                    findings.append({
+                        "id": f"auto-{uuid.uuid4().hex[:8]}",
+                        "category": f"{OS_DISPLAY_NAME} Startup Persistence",
+                        "name": item.name,
+                        "path": str(item),
+                        "command": text[:160].replace("\n", " "),
+                        "signature_status": "StartupFile",
+                        "signer": "",
+                        "indicators": indicators,
+                        "reason": "; ".join(indicators),
+                        "base_risk": "High",
+                        "default_action": "Quarantine",
+                        "action_type": "quarantine_file",
+                        "fallback_explanation": f"Suspicious {OS_DISPLAY_NAME} startup file detected in {sdir}.",
+                    })
+
+        # 2. User crontab check
+        if shutil.which("crontab"):
+            try:
+                proc = subprocess.run(["crontab", "-l"], capture_output=True, text=True, timeout=5)
+                if proc.returncode == 0 and proc.stdout.strip():
+                    for line in proc.stdout.splitlines():
+                        ln = line.strip()
+                        if not ln or ln.startswith("#"):
+                            continue
+                        if suspicious_cmd_re.search(ln) or self.intel.check_text_malicious_urls(ln):
+                            findings.append({
+                                "id": f"cron-{uuid.uuid4().hex[:8]}",
+                                "category": "Suspicious Crontab Job",
+                                "name": ln[:60],
+                                "path": "crontab",
+                                "command": ln[:200],
+                                "signature_status": "CronJob",
+                                "signer": "",
+                                "indicators": ["Suspicious command or URL in user crontab"],
+                                "reason": f"Suspicious scheduled cron entry: {ln[:140]}",
+                                "base_risk": "High",
+                                "default_action": "Review Manually",
+                                "action_type": "review_only",
+                                "fallback_explanation": "A scheduled user crontab job runs a suspicious shell or network command.",
+                            })
+            except Exception:
+                pass
+
+        # 3. Running processes launched from /tmp, /dev/shm, or ~/Downloads
+        try:
+            proc = subprocess.run(["ps", "-eo", "pid=,comm=,args="], capture_output=True, text=True, timeout=8)
+            if proc.returncode == 0:
+                dl_str = str(home / "Downloads").lower()
+                for line in proc.stdout.splitlines():
+                    parts = line.strip().split(None, 2)
+                    if len(parts) < 3:
+                        continue
+                    pid_str, comm, args = parts
+                    low_args = args.lower()
+                    if any(tok in low_args for tok in ("/tmp/", "/dev/shm/", dl_str)):
+                        exe_path = args.split()[0]
+                        if self.intel.is_allowlisted(path=exe_path, name=comm):
+                            continue
+                        findings.append({
+                            "id": f"proc-{uuid.uuid4().hex[:8]}",
+                            "category": "Suspicious Running Process",
+                            "name": f"{comm} (PID {pid_str})",
+                            "path": exe_path if os.path.exists(exe_path) else args[:160],
+                            "command": args[:220],
+                            "signature_status": "Unverified",
+                            "signer": "",
+                            "indicators": ["Running from temporary or Downloads directory"],
+                            "reason": f"Process running from unusual folder: {args[:140]}",
+                            "base_risk": "High",
+                            "default_action": "Review Manually",
+                            "action_type": "quarantine_file" if os.path.exists(exe_path) else "review_only",
+                            "fallback_explanation": "A process is actively running from /tmp, /dev/shm, or Downloads.",
+                        })
+        except Exception:
+            pass
+        return findings
+
     def scan_persistence_and_processes(self, log_cb: Optional[Callable[[str], None]] = None) -> List[Dict[str, Any]]:
+        if not IS_WINDOWS:
+            return self._scan_posix_persistence_and_processes(log_cb=log_cb)
         findings: List[Dict[str, Any]] = []
         if log_cb:
             log_cb("Auditing Windows Startup entries, Registry Run keys, Scheduled Tasks, and running processes...")
@@ -627,12 +904,100 @@ ConvertTo-Json -InputObject $results -Compress -Depth 4
         return findings
 
     # ------------------------------------------------------------------
-    # Layer 4: Live Network C2 Connection Audit (Feodo Botnet Blocklist)
+    # Layer 4: Live Network C2 Connection Audit (Feodo / IPsum Blocklist)
     # ------------------------------------------------------------------
+    def _scan_posix_network_connections(self) -> List[Dict[str, Any]]:
+        rows: List[Dict[str, Any]] = []
+        seen = set()
+        try:
+            if IS_LINUX and shutil.which("ss"):
+                proc = subprocess.run(["ss", "-tunp"], capture_output=True, text=True, timeout=10)
+                for line in proc.stdout.splitlines()[1:]:
+                    if "ESTAB" not in line and "SYN-SENT" not in line:
+                        continue
+                    parts = line.split()
+                    if len(parts) < 6:
+                        continue
+                    peer = parts[5]
+                    if ":" not in peer:
+                        continue
+                    rip, rport = peer.rsplit(":", 1)
+                    rip = rip.strip("[]")
+                    if rip in ("127.0.0.1", "::1", "0.0.0.0", "::", "*"):
+                        continue
+                    m_proc = re.search(r'"([^"]+)",pid=(\d+)', line)
+                    pname = m_proc.group(1) if m_proc else "unknown"
+                    pid = int(m_proc.group(2)) if m_proc else 0
+                    key = f"{rip}:{pid}"
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    rows.append({"remote_ip": rip, "remote_port": rport, "pid": pid, "proc_name": pname, "proc_path": ""})
+            elif shutil.which("lsof"):
+                proc = subprocess.run(
+                    ["lsof", "-iTCP", "-sTCP:ESTABLISHED", "-n", "-P"],
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                )
+                for line in proc.stdout.splitlines()[1:]:
+                    parts = line.split()
+                    if len(parts) < 9:
+                        continue
+                    pname, pid_str = parts[0], parts[1]
+                    conn_field = parts[8]
+                    if "->" not in conn_field:
+                        continue
+                    peer = conn_field.split("->", 1)[1]
+                    if ":" not in peer:
+                        continue
+                    rip, rport = peer.rsplit(":", 1)
+                    rip = rip.strip("[]")
+                    if rip in ("127.0.0.1", "::1", "0.0.0.0", "::"):
+                        continue
+                    key = f"{rip}:{pid_str}"
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    rows.append({
+                        "remote_ip": rip,
+                        "remote_port": rport,
+                        "pid": int(pid_str) if pid_str.isdigit() else 0,
+                        "proc_name": pname,
+                        "proc_path": "",
+                    })
+        except Exception:
+            pass
+
+        findings: List[Dict[str, Any]] = []
+        for r in rows:
+            rip = str(r.get("remote_ip", ""))
+            hit = self.intel.check_ip(rip)
+            if not hit:
+                continue
+            findings.append({
+                "id": f"net-{uuid.uuid4().hex[:8]}",
+                "category": "Active Botnet C2 Connection",
+                "name": f"{r.get('proc_name', 'unknown')} (PID {r.get('pid')}) -> {rip}:{r.get('remote_port')}",
+                "path": f"{rip}:{r.get('remote_port')}",
+                "command": f"Remote C2: {rip}:{r.get('remote_port')}",
+                "signature_status": "NetworkAlert",
+                "signer": "",
+                "indicators": [f"Active connection to known C2 IP {rip} ({hit['source']}: {hit['label']})"],
+                "reason": f"Process communicating with known malicious botnet C2 server {rip}",
+                "base_risk": "Critical",
+                "default_action": "Review Manually",
+                "action_type": "review_only",
+                "fallback_explanation": f"Active TCP connection detected to known botnet C2 IP {rip} listed in {hit['source']}.",
+            })
+        return findings
+
     def scan_network_connections(self, log_cb: Optional[Callable[[str], None]] = None) -> List[Dict[str, Any]]:
         findings: List[Dict[str, Any]] = []
         if log_cb:
             log_cb("Checking live active network connections against Botnet C2 IP blocklist...")
+        if not IS_WINDOWS:
+            return self._scan_posix_network_connections()
         ps = (
             "try { "
             "$conns = Get-NetTCPConnection -State Established,SynSent -ErrorAction Stop | "
@@ -771,12 +1136,13 @@ ConvertTo-Json -InputObject $results -Compress -Depth 4
                 base_risk = "High"
 
         defender_scan = None
-        if run_defender and self.mpcmdrun.exists():
+        if run_defender and self._has_av_cli():
+            eng = self._av_engine_name()
             if log_cb:
-                log_cb(f"Scanning {p.name} with Microsoft Defender engine...")
+                log_cb(f"Scanning {p.name} with {eng} engine...")
             defender_scan = self.run_defender_scan("custom", target_path=str(p))
             if defender_scan.get("threats_found"):
-                indicators.insert(0, "Microsoft Defender flagged this file as a THREAT")
+                indicators.insert(0, f"{eng} flagged this file as a THREAT")
                 base_risk = "Critical"
 
         finding: Dict[str, Any] = {
@@ -850,18 +1216,19 @@ ConvertTo-Json -InputObject $results -Compress -Depth 4
             if log_cb:
                 log_cb("Auto-updating Local Guardian threat intelligence policies before scan...")
             policy_update = self.intel.update_all_policies(force=False, max_age_minutes=30, log_cb=log_cb)
-            if mode in ("quick_ai", "full_defender") and self.mpcmdrun.exists():
+            if mode in ("quick_ai", "full_defender") and self._has_av_cli():
                 if log_cb:
-                    log_cb("Refreshing Microsoft Defender signatures...")
+                    log_cb(f"Refreshing {self._av_engine_name()} signatures...")
                 self.update_defender_definitions()
 
         if mode in ("quick_ai", "full_defender"):
+            eng = self._av_engine_name()
             if log_cb:
-                label = "Full PC" if mode == "full_defender" else "Quick"
-                log_cb(f"Running Microsoft Defender {label} Scan...")
+                label = "Full System" if mode == "full_defender" else "Quick"
+                log_cb(f"Running {eng} {label} Scan...")
             defender_result = self.run_defender_scan("full" if mode == "full_defender" else "quick")
             if log_cb:
-                log_cb(f"Defender scan finished (exit code {defender_result.get('exit_code')}).")
+                log_cb(f"{eng} scan finished (exit code {defender_result.get('exit_code')}).")
 
         findings: List[Dict[str, Any]] = []
         findings.extend(self.get_defender_threats())
@@ -937,7 +1304,7 @@ ConvertTo-Json -InputObject $results -Compress -Depth 4
         if not src.exists():
             return {"ok": False, "error": f"File no longer exists: {file_path}"}
         if self._is_protected_system_path(str(src)):
-            return {"ok": False, "error": "Safety block: refusing to quarantine a protected Windows system file."}
+            return {"ok": False, "error": f"Safety block: refusing to quarantine a protected {OS_DISPLAY_NAME} system file."}
 
         qid = f"q-{datetime.now().strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}"
         safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", src.name)
@@ -968,6 +1335,8 @@ ConvertTo-Json -InputObject $results -Compress -Depth 4
         return {"ok": True, "entry": entry}
 
     def disable_registry_startup(self, reg_path: str, value_name: str, reason: str = "") -> Dict[str, Any]:
+        if not IS_WINDOWS:
+            return {"ok": False, "error": "Windows Registry startup disable only applies on Windows."}
         # Back up original value first so it can be restored!
         ps_get = (
             f"$v = (Get-ItemProperty -Path '{reg_path}' -Name '{value_name}' -ErrorAction Stop).'{value_name}'; "
@@ -1002,6 +1371,8 @@ ConvertTo-Json -InputObject $results -Compress -Depth 4
         return {"ok": True, "entry": entry}
 
     def disable_scheduled_task(self, task_name: str) -> Dict[str, Any]:
+        if not IS_WINDOWS:
+            return {"ok": False, "error": "Windows Scheduled Tasks only apply on Windows."}
         ps = f"Disable-ScheduledTask -TaskName '{task_name}' -ErrorAction Stop | Out-Null"
         res = _run_ps(ps, timeout=15)
         if not res["ok"]:

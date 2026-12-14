@@ -23,6 +23,8 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
+from platform_utils import is_same_or_subpath
+
 BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_RULES_PATH = BASE_DIR / "policies" / "detection_rules.json"
 
@@ -345,10 +347,14 @@ class ThreatIntelDB:
         low_sha = (sha256 or "").lower()
         low_name = (name or "").lower()
         for val, kind in rows:
-            if kind == "path" and norm_path:
-                nv = os.path.normcase(os.path.abspath(val)) if os.path.isabs(val) else val.lower()
-                if norm_path == nv or norm_path.startswith(nv + "\\"):
-                    return True
+            if kind == "path" and path:
+                if os.path.isabs(path) and os.path.isabs(val):
+                    if is_same_or_subpath(path, val):
+                        return True
+                else:
+                    nv = val.lower()
+                    if norm_path == nv:
+                        return True
             elif kind == "sha256" and low_sha and val.lower() == low_sha:
                 return True
             elif kind == "name" and low_name and val.lower() == low_name:

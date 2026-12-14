@@ -11,41 +11,68 @@ Supports Ampchor, Jellyfin, Plex, Emby, or ANY user-added custom local service:
 import json
 import os
 import re
+import shutil
 import subprocess
 import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-DEFAULT_SERVICES: List[Dict[str, Any]] = [
-    {
-        "id": "ampchor",
-        "name": "Ampchor",
-        "category": "streaming",
-        "exe_path": "%LOCALAPPDATA%\\Programs\\Ampchor\\Ampchor.exe",
-        "process_match": "ampchor",
-        "web_url": "http://127.0.0.1:3000",
-        "builtin": True,
-    },
-    {
-        "id": "jellyfin",
-        "name": "Jellyfin",
-        "category": "streaming",
-        "exe_path": "C:\\Program Files\\Jellyfin\\Server\\jellyfin-windows-tray\\Jellyfin.Windows.Tray.exe",
-        "process_match": "jellyfin",
-        "web_url": "http://127.0.0.1:8096",
-        "builtin": True,
-    },
-]
+from platform_utils import (
+    IS_LINUX,
+    IS_MACOS,
+    IS_WINDOWS,
+    expand_path,
+    is_same_or_subpath,
+    launch_executable,
+    popen_no_window_kwargs,
+)
+
+
+def _get_default_services() -> List[Dict[str, Any]]:
+    if IS_WINDOWS:
+        amp_exe = "%LOCALAPPDATA%\\Programs\\Ampchor\\Ampchor.exe"
+        jf_exe = "C:\\Program Files\\Jellyfin\\Server\\jellyfin-windows-tray\\Jellyfin.Windows.Tray.exe"
+    elif IS_MACOS:
+        amp_exe = "/Applications/Ampchor.app"
+        jf_exe = "/Applications/Jellyfin.app"
+    else:
+        amp_exe = "/usr/bin/ampchor"
+        jf_exe = "/usr/bin/jellyfin"
+    return [
+        {
+            "id": "ampchor",
+            "name": "Ampchor",
+            "category": "streaming",
+            "exe_path": amp_exe,
+            "process_match": "ampchor",
+            "web_url": "http://127.0.0.1:3000",
+            "builtin": True,
+        },
+        {
+            "id": "jellyfin",
+            "name": "Jellyfin",
+            "category": "streaming",
+            "exe_path": jf_exe,
+            "process_match": "jellyfin",
+            "web_url": "http://127.0.0.1:8096",
+            "builtin": True,
+        },
+    ]
+
+
+DEFAULT_SERVICES: List[Dict[str, Any]] = _get_default_services()
 
 
 def _run_ps(script: str, timeout: int = 12) -> str:
+    if not IS_WINDOWS:
+        return ""
     try:
         proc = subprocess.run(
             ["powershell", "-NoProfile", "-Command", script],
             capture_output=True,
             text=True,
             timeout=timeout,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            **popen_no_window_kwargs(),
         )
         return proc.stdout.strip()
     except Exception:
@@ -78,9 +105,13 @@ class ServicesManager:
         raw = svc.get("exe_path", "").strip()
         if not raw:
             return None
-        p = Path(os.path.expandvars(raw))
-        if p.exists() and p.is_file():
+        expanded = expand_path(raw)
+        p = Path(expanded)
+        if p.exists() and (p.is_file() or (IS_MACOS and p.is_dir() and p.suffix.lower() == ".app")):
             return p
+        which = shutil.which(expanded)
+        if which:
+            return Path(which)
         return None
 
     def _probe_http(self, url: str) -> bool:
@@ -93,8 +124,76 @@ class ServicesManager:
         except Exception:
             return False
 
+    def _snapshot_posix_processes_and_ports(self) -> Dict[str, Any]:
+        port_map: Dict[int, List[int]] = {}
+        try:
+            if IS_LINUX and shutil.which("ss"):
+                proc = subprocess.run(["ss", "-tulnp"], capture_output=True, text=True, timeout=6)
+                for line in proc.stdout.splitlines()[1:]:
+                    if "LISTEN" not in line:
+                        continue
+                    parts = line.split()
+                    if len(parts) < 5:
+                        continue
+                    local = parts[4]
+                    if ":" not in local:
+                        continue
+                    port_str = local.rsplit(":", 1)[1]
+                    if not port_str.isdigit():
+                        continue
+                    port = int(port_str)
+                    for m in re.finditer(r"pid=(\d+)", line):
+                        pid = int(m.group(1))
+                        port_map.setdefault(pid, [])
+                        if port not in port_map[pid]:
+                            port_map[pid].append(port)
+            elif shutil.which("lsof"):
+                proc = subprocess.run(
+                    ["lsof", "-iTCP", "-sTCP:LISTEN", "-n", "-P"],
+                    capture_output=True,
+                    text=True,
+                    timeout=6,
+                )
+                for line in proc.stdout.splitlines()[1:]:
+                    parts = line.split()
+                    if len(parts) < 9 or not parts[1].isdigit():
+                        continue
+                    pid = int(parts[1])
+                    addr = parts[8]
+                    if ":" in addr:
+                        pstr = addr.rsplit(":", 1)[1]
+                        if pstr.isdigit():
+                            port = int(pstr)
+                            port_map.setdefault(pid, [])
+                            if port not in port_map[pid]:
+                                port_map[pid].append(port)
+        except Exception:
+            pass
+
+        rows: List[Dict[str, Any]] = []
+        try:
+            proc = subprocess.run(["ps", "-eo", "pid=,comm=,args="], capture_output=True, text=True, timeout=6)
+            for line in proc.stdout.splitlines():
+                parts = line.strip().split(None, 2)
+                if len(parts) < 2 or not parts[0].isdigit():
+                    continue
+                pid = int(parts[0])
+                comm = Path(parts[1]).name
+                args = parts[2] if len(parts) > 2 else parts[1]
+                rows.append({
+                    "id": pid,
+                    "name": comm,
+                    "path": args.split()[0] if args else comm,
+                    "ports": port_map.get(pid, []),
+                })
+        except Exception:
+            pass
+        return {"procs": rows}
+
     def _snapshot_processes_and_ports(self) -> Dict[str, Any]:
-        """Single fast PowerShell query for all running processes + listening ports."""
+        """Single fast query for all running processes + listening ports (Windows/macOS/Linux)."""
+        if not IS_WINDOWS:
+            return self._snapshot_posix_processes_and_ports()
         ps = r"""
 $procs = Get-Process -ErrorAction SilentlyContinue | Select-Object Id, Name, Path
 $conns = Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Select-Object OwningProcess, LocalPort
@@ -140,7 +239,7 @@ ConvertTo-Json -InputObject $out -Compress -Depth 3
             is_match = False
             if pm and (pname == pm or pm in pname):
                 is_match = True
-            elif exe_dir_low and ppath and ppath.startswith(exe_dir_low + "\\"):
+            elif exe_dir_low and ppath and is_same_or_subpath(ppath, str(exe.parent)):
                 is_match = True
             if is_match:
                 matched_pids.append(int(pr["id"]))
@@ -203,12 +302,12 @@ ConvertTo-Json -InputObject $out -Compress -Depth 3
     def get_library_readiness(self) -> List[Dict[str, Any]]:
         rows: List[Dict[str, Any]] = []
         for key, lib in self.config.get("media_libraries", {}).items():
-            p = Path(lib.get("path", ""))
+            p = Path(expand_path(lib.get("path", "")))
             exists = p.exists() and p.is_dir()
             item_count = 0
             if exists:
                 try:
-                    item_count = sum(1 for x in p.iterdir() if not x.name.startswith("00_lg_canary_"))
+                    item_count = sum(1 for x in p.iterdir() if not x.name.startswith(("00_lg_canary_", ".00_lg_canary_")))
                 except Exception:
                     item_count = 0
             rows.append({
@@ -229,7 +328,7 @@ ConvertTo-Json -InputObject $out -Compress -Depth 3
         if "music" not in self.config.get("media_libraries", {}):
             music_dir = Path.home() / "Music"
             if music_dir.exists():
-                cnt = sum(1 for x in music_dir.iterdir() if not x.name.startswith("00_lg_canary_") and x.name.lower() != "desktop.ini")
+                cnt = sum(1 for x in music_dir.iterdir() if not x.name.startswith(("00_lg_canary_", ".00_lg_canary_")) and x.name.lower() != "desktop.ini")
                 rows.append({
                     "key": "music",
                     "media_type": "Music",
@@ -312,15 +411,10 @@ ConvertTo-Json -InputObject $out -Compress -Depth 3
         exe = self._resolve_exe(svc)
         if not exe:
             return {"ok": False, "error": f"Executable not found for {svc['name']} ({svc.get('exe_path', 'none set')})."}
-        try:
-            subprocess.Popen(
-                ["explorer.exe", str(exe)],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
+        ok, msg = launch_executable(exe)
+        if ok:
             return {"ok": True, "message": f"Launched {svc['name']}", "exe_path": str(exe)}
-        except Exception as exc:
-            return {"ok": False, "error": str(exc)}
+        return {"ok": False, "error": msg}
 
     def allowlist_service(self, service_id: Optional[str] = None) -> Dict[str, Any]:
         sid = service_id or self.config.get("active_service")
@@ -341,12 +435,12 @@ ConvertTo-Json -InputObject $out -Compress -Depth 3
     def generate_channel_ideas(self, theme: str = "", service_name: str = "Ampchor") -> Dict[str, Any]:
         samples: Dict[str, List[str]] = {}
         for key, lib in self.config.get("media_libraries", {}).items():
-            p = Path(lib.get("path", ""))
+            p = Path(expand_path(lib.get("path", "")))
             if not p.exists():
                 continue
             names = sorted(
                 x.name for x in p.iterdir()
-                if not x.name.startswith("00_lg_canary_") and x.name not in ("_Subtitles Archive",)
+                if not x.name.startswith(("00_lg_canary_", ".00_lg_canary_")) and x.name not in ("_Subtitles Archive",)
             )
             samples[key] = names[:45]
 

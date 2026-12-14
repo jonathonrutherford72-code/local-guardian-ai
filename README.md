@@ -1,6 +1,6 @@
 # Local Guardian AI — Media Hub Maintenance, Verification & Security Suite
 
-**Local Guardian AI** is a **100% offline Windows utility and local web dashboard** built specifically for **media hub maintenance, video playability verification, library organization (Jellyfin / VLC), and security auditing** — powered by **Ollama** (local LLMs), **Microsoft Defender**, and **`ffprobe`**, with zero third-party Python dependencies.
+**Local Guardian AI** is a **100% offline cross-platform utility (Windows, macOS & Linux) and local web dashboard** built specifically for **media hub maintenance, video playability verification, duplicate/trash cleanup, FFmpeg compression, library organization (Ampchor / Jellyfin / VLC), and security auditing** — powered by **Ollama** (local LLMs), **Microsoft Defender / ClamAV**, and **`ffmpeg` / `ffprobe`**, with zero third-party Python dependencies.
 
 ---
 
@@ -28,10 +28,10 @@ Running a self-hosted home media hub (such as **Jellyfin**, **Plex**, or **VLC**
 - **1-Click Undo History**: Logs every approved move batch to `reports/media_history.json` so any organization batch can be rolled back with one click.
 
 ### 1B. Hardware-Accelerated Media Compressor (`media_compressor.py`)
-- **Auto-Detects FFmpeg & Hardware Encoders**: Automatically finds FFmpeg/FFprobe (Ampchor, Jellyfin, or `PATH`) and enables GPU/CPU presets (`hevc_amf` for AMD, `hevc_nvenc` for NVIDIA, `hevc_qsv` for Intel, `libx265`, and `libsvtav1` for max-savings AV1).
+- **Auto-Detects FFmpeg & Hardware Encoders**: Automatically finds FFmpeg/FFprobe (Ampchor, Jellyfin, Homebrew, or `PATH`) and enables GPU/CPU presets (`hevc_amf` for AMD, `hevc_videotoolbox` for Apple Silicon/macOS, `hevc_nvenc` for NVIDIA, `hevc_qsv` for Intel, `hevc_vaapi` for Linux, `libx265`, and `libsvtav1` for max-savings AV1).
 - **Smart Space-Hog Scanner**: Parallel `ffprobe` scan identifies bloated H.264, AVI, MPEG-4, and high-bitrate files sorted by largest estimated GB savings (skipping already-compact HEVC/AV1 files and active qBittorrent transfers).
 - **Lossless Stream Preservation**: Copies **all** audio tracks (Dual Audio), embedded subtitles, fonts, and chapters untouched (`-map 0 -c:a copy -c:s copy -c:t copy`).
-- **Safe Verification & Savings Guard**: Encodes to a temporary `.lg_compressing.mkv` first, verifies playability and duration with `ffprobe`, discards the encode if <10% space was saved, and lets you choose between moving verified originals to Windows Recycle Bin or deleting immediately.
+- **Safe Verification & Savings Guard**: Encodes to a temporary `.lg_compressing.mkv` first, verifies playability and duration with `ffprobe`, discards the encode if <10% space was saved, and lets you choose between moving verified originals to your OS Recycle Bin / Trash or deleting immediately.
 
 ### 2. Local Guardian Shield & Auto-Updating Threat Policies (`threat_intel.py`, `security_scanner.py`, `realtime_shield.py`, `scan_file_cli.py`)
 - **Pre-Scan Threat Policy Auto-Updater**: Automatically refreshes a local SQLite Threat Intelligence Database (`threat_db/policies.sqlite`) before every scan from live open-source feeds:
@@ -63,63 +63,62 @@ Running a self-hosted home media hub (such as **Jellyfin**, **Plex**, or **VLC**
 
 ## Requirements
 
-- **Windows 10 / 11**
+- **Windows 10/11**, **macOS**, or **Linux**
 - **Python 3.10+** *(uses the Python standard library only — no `pip install` needed)*
 - **Ollama** installed locally with at least one model pulled (e.g., `ollama pull huihui_ai/qwen3-abliterated:8b` or `ollama pull qwen2.5:7b`)
-- **`ffprobe.exe`** *(included with Jellyfin Server or standalone FFmpeg)* for deep video playability verification
-- **Microsoft Defender** *(built into Windows)* for native AV scans
+- **`ffmpeg` & `ffprobe`** *(included with Ampchor, Jellyfin, Homebrew `brew install ffmpeg`, or Linux `apt install ffmpeg`)* for playability verification, duplicate quality ranking, and video compression
+- **Native AV Engine**: **Microsoft Defender** *(built into Windows)* or optional **ClamAV** (`brew install clamav` / `apt install clamav`) on macOS & Linux
 
 ---
 
 ## Quick Start
 
 1. **Clone the repository**
-   ```powershell
+   ```bash
    git clone https://github.com/jonathonrutherford72-code/local-guardian-ai.git
    cd local-guardian-ai
    ```
 
-2. **Create your local config**
-   Copy `config.example.json` to `config.json` (or run `server.py` once to auto-create it) and point `media_libraries` and `security_scan_paths` to your local drives:
-   ```powershell
-   Copy-Item config.example.json config.json
-   ```
-
-3. **Pull a local Ollama model**
-   ```powershell
+2. **Pull a local Ollama model**
+   ```bash
    ollama pull huihui_ai/qwen3-abliterated:8b
    ```
 
-4. **Launch the local dashboard**
-   Double-click `launch_dashboard.bat` or run:
-   ```powershell
-   python server.py
-   ```
-   Your browser will open `http://127.0.0.1:8765`.
+3. **Launch the local dashboard** *(automatically creates an OS-native `config.json` on first run)*
+   - **Windows**: Double-click `launch_dashboard.bat` or run `python server.py`
+   - **macOS / Linux**:
+     ```bash
+     chmod +x launch_dashboard.sh
+     ./launch_dashboard.sh
+     ```
+     *(or run `python3 server.py`)*
+   Your browser will open `http://127.0.0.1:8765`. Edit `config.json` to point `media_libraries` and `security_scan_paths` to your local drives/mounts.
 
 ---
 
 ## Project Structure
 
 ```text
-├── ai_engine.py          # Local Ollama HTTP client (JSON triage, naming, offline chat)
+├── platform_utils.py     # Cross-platform OS abstraction (Windows, macOS, Linux notifications, Trash, signals, mounts)
+├── ai_engine.py          # Local Ollama HTTP client (JSON triage, naming, offline chat, live AI activity)
 ├── threat_intel.py       # Auto-updating local SQLite Threat DB (69k+ hashes/IPs/domains + allow/blocklist)
-├── security_scanner.py   # Defender CLI integration, threat hunter, persistence & C2 network audit, quarantine
-├── realtime_shield.py    # Real-Time Folder Shield (Alert & Hold) + native Windows notifications
+├── security_scanner.py   # Defender / ClamAV CLI integration, threat hunter, persistence & C2 network audit, quarantine
+├── realtime_shield.py    # Real-Time Folder Shield (Alert & Hold) + native desktop notifications
 ├── ransomware_canary.py  # 1.5s hidden Ransomware Canary Tripwire, safe drill, & process freeze/kill
-├── scan_file_cli.py      # File Explorer right-click scanner CLI & HKCU menu installer
-├── media_organizer.py    # Playability verification (ffprobe), subtitle safeguards, Jellyfin/Ampchor organizer, undo
-├── media_compressor.py   # FFmpeg GPU/CPU video compressor (AMD AMF/NVENC/QSV HEVC & SVT-AV1) with ffprobe verification
+├── scan_file_cli.py      # File Manager right-click scanner CLI (Windows HKCU & Linux .desktop)
+├── media_organizer.py    # Playability check, smart duplicate quality ranker, sample/trash cleaner, organizer & undo
+├── media_compressor.py   # FFmpeg GPU/CPU compressor (AMF, VideoToolbox, NVENC, QSV, VA-API, x265, SVT-AV1)
 ├── services_manager.py   # Extensible Media Hub & companion services manager (Ampchor, Jellyfin, custom apps)
 ├── server.py             # Stdlib ThreadingHTTPServer REST API + background job runner (127.0.0.1:8765)
 ├── policies/
 │   └── detection_rules.json  # Updatable behavioral detection rules (LG-001 to LG-010)
 ├── static/
-│   ├── index.html        # Dark-mode local web dashboard with unified status-dot dropdowns
+│   ├── index.html        # Dark-mode local web dashboard with unified status dropdowns & pop-out activity bar
 │   ├── logo.png          # Custom Local Guardian AI brand emblem
-│   └── favicon.ico       # Multi-resolution Windows app, taskbar & browser icon
+│   └── favicon.ico       # Multi-resolution app, taskbar & browser icon
 ├── launch_dashboard.bat  # One-click Windows launcher (starts Ollama + dashboard)
-├── config.example.json   # Portable template config (copy to config.json; gitignored)
+├── launch_dashboard.sh   # One-click macOS & Linux launcher (starts Ollama + dashboard)
+├── config.example.json   # Portable template config (auto-adapted into gitignored config.json on first run)
 ├── .gitignore            # Keeps personal config.json, threat_db/, quarantine/, and reports/ out of Git
 └── LICENSE               # MIT License
 ```

@@ -38,16 +38,20 @@
     }
     header {
       display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 14px 28px;
+      flex-direction: column;
       border-bottom: 1px solid rgba(56, 232, 255, 0.16);
-      background: rgba(8, 13, 26, 0.88);
+      background: rgba(8, 13, 26, 0.92);
       backdrop-filter: blur(12px);
       box-shadow: 0 6px 26px rgba(0, 0, 0, 0.35);
       position: sticky;
       top: 0;
-      z-index: 20;
+      z-index: 25;
+    }
+    .header-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 14px 28px;
       flex-wrap: wrap;
       gap: 12px;
     }
@@ -175,6 +179,97 @@
       font-size: 13px;
     }
 
+    .activity-bar {
+      background: linear-gradient(90deg, rgba(12, 22, 44, 0.96), rgba(22, 24, 52, 0.96));
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 0;
+      opacity: 0;
+      padding: 0 28px;
+      border-top: 0 solid transparent;
+      overflow: hidden;
+      pointer-events: none;
+      transition: max-height 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease, padding 0.28s ease, border-color 0.22s ease;
+    }
+    .activity-bar.open {
+      max-height: 76px;
+      opacity: 1;
+      padding: 8px 28px 10px;
+      border-top: 1px solid rgba(56, 232, 255, 0.18);
+      pointer-events: auto;
+    }
+    .activity-bar.done {
+      border-top-color: rgba(34, 197, 94, 0.35);
+    }
+    .activity-right {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .activity-jump {
+      background: rgba(56, 232, 255, 0.12);
+      border: 1px solid rgba(56, 232, 255, 0.35);
+      color: #c8f1ff;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .activity-jump:hover { background: rgba(56, 232, 255, 0.22); }
+    .activity-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+      font-size: 12px;
+    }
+    .activity-main {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .activity-meta { color: var(--muted); font-size: 11px; font-family: Consolas, monospace; }
+    .activity-track {
+      height: 4px;
+      width: 100%;
+      background: rgba(9, 14, 29, 0.9);
+      border-radius: 999px;
+      overflow: hidden;
+      position: relative;
+    }
+    .activity-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--brand-grad);
+      border-radius: 999px;
+      transition: width 0.35s ease;
+      box-shadow: 0 0 10px rgba(56, 232, 255, 0.45);
+    }
+    .activity-fill.indeterminate {
+      width: 35% !important;
+      position: absolute;
+      animation: lgShimmer 1.35s ease-in-out infinite;
+    }
+    @keyframes lgShimmer {
+      0% { left: -35%; }
+      50% { left: 45%; }
+      100% { left: 100%; }
+    }
+    .dot.pulse {
+      background: var(--cyan);
+      box-shadow: 0 0 10px var(--cyan);
+      animation: lgPulse 1.1s ease-in-out infinite;
+    }
+    @keyframes lgPulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(1.25); }
+    }
+
     .container { max-width: 1280px; margin: 0 auto; padding: 22px 24px 60px; }
 
     .drives-grid {
@@ -234,6 +329,51 @@
     }
     .tab-panel { display: none; }
     .tab-panel.active { display: block; }
+
+    .subtabs {
+      display: inline-flex;
+      gap: 6px;
+      padding: 5px;
+      margin-bottom: 16px;
+      background: rgba(9, 14, 29, 0.72);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      flex-wrap: wrap;
+    }
+    .subtab-btn {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid transparent;
+      padding: 7px 14px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 13px;
+      transition: all 0.15s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .subtab-btn:hover { color: var(--text); background: rgba(24, 34, 60, 0.75); }
+    .subtab-btn.active {
+      background: linear-gradient(135deg, rgba(56, 232, 255, 0.16), rgba(155, 107, 255, 0.2));
+      border-color: rgba(56, 232, 255, 0.45);
+      color: #fff;
+      box-shadow: 0 2px 10px rgba(56, 232, 255, 0.12);
+    }
+    .subtab-badge {
+      display: none;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      background: rgba(255, 92, 124, 0.22);
+      color: #ff8aa0;
+      border: 1px solid rgba(255, 92, 124, 0.45);
+    }
+    .subtab-badge.show { display: inline-block; }
+    .sub-panel { display: none; }
+    .sub-panel.active { display: block; }
 
     .card {
       background: linear-gradient(180deg, rgba(20, 28, 49, 0.94), rgba(13, 19, 35, 0.97));
@@ -341,7 +481,69 @@
     .badge.MOVE_FOLDER, .badge.MOVE_LOOSE_GROUP { background: rgba(79, 140, 255, 0.2); color: #93c5fd; border: 1px solid var(--accent); }
     .badge.RELOCATE_MANGA { background: rgba(124, 92, 255, 0.22); color: #c4b5fd; border: 1px solid var(--accent-2); }
     .badge.DELETE_CORRUPT { background: rgba(239, 68, 68, 0.2); color: #fca5a5; border: 1px solid var(--danger); }
+    .badge.DELETE_DUPLICATE { background: rgba(255, 46, 99, 0.2); color: #ff8fb1; border: 1px solid var(--critical); }
+    .badge.DELETE_SAMPLE { background: rgba(249, 115, 22, 0.2); color: #fdba74; border: 1px solid #f97316; }
     .badge.DELETE_JUNK { background: rgba(245, 158, 11, 0.2); color: #fde68a; border: 1px solid var(--warn); }
+
+    .opt-box {
+      background: rgba(9, 14, 29, 0.65);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin-bottom: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .opt-group {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .opt-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--cyan);
+      min-width: 92px;
+    }
+    .chip-chk {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 11px;
+      font-size: 12px;
+      color: var(--text);
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .chip-chk:hover { border-color: var(--cyan); }
+    .filter-row {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+    .filter-btn {
+      background: var(--panel-2);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .filter-btn.active {
+      background: rgba(56, 232, 255, 0.16);
+      border-color: var(--cyan);
+      color: #fff;
+    }
 
     .ai-note { font-size: 12px; color: #b9c9f0; margin-top: 4px; line-height: 1.45; }
     .empty-state {
@@ -420,14 +622,15 @@
 </head>
 <body>
   <header>
-    <div class="brand">
-      <img src="/static/logo.png" alt="Local Guardian AI" class="logo-img" />
-      <div>
-        <h1>Local Guardian AI</h1>
-        <p>100% Offline Threat Shield &amp; Media Hub Maintenance Suite</p>
+    <div class="header-top">
+      <div class="brand">
+        <img src="/static/logo.png" alt="Local Guardian AI" class="logo-img" />
+        <div>
+          <h1>Local Guardian AI</h1>
+          <p>100% Offline Threat Shield &amp; Media Hub Maintenance Suite</p>
+        </div>
       </div>
-    </div>
-    <div class="pills">
+      <div class="pills">
       <div class="pill-drop" id="drop-ai">
         <button class="pill-btn" id="aiPillBtn" onclick="toggleDrop('drop-ai', event)">
           <span class="dot warn"></span><span>AI: Checking...</span><span class="caret">&#9662;</span>
@@ -451,7 +654,7 @@
 
       <div class="pill-drop" id="drop-defender">
         <button class="pill-btn" id="defPillBtn" onclick="toggleDrop('drop-defender', event)">
-          <span class="dot warn"></span><span>Defender: Checking...</span><span class="caret">&#9662;</span>
+          <span class="dot warn"></span><span>AV Engine: Checking...</span><span class="caret">&#9662;</span>
         </button>
         <div class="drop-menu" id="defMenu"></div>
       </div>
@@ -464,6 +667,23 @@
       </div>
 
       <button class="btn" onclick="refreshStatus()">Refresh</button>
+      </div>
+    </div>
+
+    <div class="activity-bar" id="activityBar">
+      <div class="activity-row">
+        <div class="activity-main" id="activityMain">
+          <span class="dot pulse"></span>
+          <span>Working...</span>
+        </div>
+        <div class="activity-right">
+          <span class="activity-meta" id="activityMeta"></span>
+          <button class="activity-jump" id="activityJumpBtn" style="display:none;" onclick="jumpToActiveTab()">View</button>
+        </div>
+      </div>
+      <div class="activity-track">
+        <div class="activity-fill" id="activityFill"></div>
+      </div>
     </div>
   </header>
 
@@ -471,265 +691,302 @@
     <div class="drives-grid" id="drivesGrid"></div>
 
     <div class="tabs">
-      <button class="tab-btn active" data-tab="security">Security &amp; Malware Guardian</button>
-      <button class="tab-btn" data-tab="shield">Guardian Shield &amp; Policies</button>
-      <button class="tab-btn" data-tab="media">Media Library Organizer</button>
-      <button class="tab-btn" data-tab="compress">Media Compressor</button>
-      <button class="tab-btn" data-tab="ampchor">Media Hub Services</button>
-      <button class="tab-btn" data-tab="quarantine">Quarantine &amp; Undo History</button>
+      <button class="tab-btn active" data-tab="security">Security &amp; Shield <span class="subtab-badge" id="secTabBadge">0</span></button>
+      <button class="tab-btn" data-tab="media">Media Hub</button>
+      <button class="tab-btn" data-tab="quarantine">Quarantine &amp; History</button>
       <button class="tab-btn" data-tab="chat">Ask Local AI</button>
     </div>
 
-    <!-- TAB 1: SECURITY -->
+    <!-- TAB 1: UNIFIED SECURITY & SHIELD HUB -->
     <section id="tab-security" class="tab-panel active">
-      <div class="card">
-        <h2>PC Malware &amp; Suspicious Program Scanner</h2>
-        <p class="desc">
-          Combines <b>Microsoft Defender</b> with a deep local hunt for disguised executables (like <code>.mkv.exe</code>),
-          hidden scripts in your Movies/TV/Anime/Downloads folders, unsigned Startup/Registry persistence entries,
-          active Botnet C2 connections, and suspicious processes — then uses your active local Ollama AI to explain every finding in plain English.
-          Nothing is ever quarantined or removed until you check and approve it.
-        </p>
-        <div class="btn-row">
-          <button class="btn primary" id="btnSecQuick" onclick="startSecurityScan('quick_ai')">Quick Defender + Shield Scan</button>
-          <button class="btn" id="btnSecMedia" onclick="startSecurityScan('media_downloads')">Fast Hunt: Media, Downloads, Startup &amp; C2 Network</button>
-          <button class="btn" id="btnSecFull" onclick="startSecurityScan('full_defender')">Full PC Defender + Shield Scan</button>
-          <button class="btn" onclick="updatePoliciesNow('secLog')">Update Threat Policies Now</button>
-        </div>
-        <div class="toggle-row">
-          <label><input type="checkbox" id="secAutoPolicy" checked /> Auto-update threat policies before starting scan (Malware SHA-256, IPsum/Feodo C2 IPs, URLhaus Hosts, Defender)</label>
-          <label><input type="checkbox" id="secUseAi" checked /> Analyze findings with active Local AI model</label>
-        </div>
-        <div class="log-box" id="secLog"></div>
+      <div class="subtabs" data-parent="security">
+        <button class="subtab-btn active" data-sub="sec-scan" onclick="switchSubTab('security','sec-scan')">Malware &amp; File Scanner</button>
+        <button class="subtab-btn" data-sub="sec-shield" onclick="switchSubTab('security','sec-shield')">Real-Time Shield &amp; Canary <span class="subtab-badge" id="shieldSubBadge">0</span></button>
+        <button class="subtab-btn" data-sub="sec-policies" onclick="switchSubTab('security','sec-policies')">Threat Policies &amp; Lists</button>
       </div>
 
-      <div class="card" id="secResultsCard" style="display:none;">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
-          <h2 style="margin:0;">Security Scan Findings (Review &amp; Approve)</h2>
-          <div class="btn-row">
-            <button class="btn" onclick="toggleAllCheckboxes('sec-chk', true)">Select All</button>
-            <button class="btn" onclick="toggleAllCheckboxes('sec-chk', false)">Select None</button>
-            <button class="btn danger" onclick="applySelectedSecurity()">Quarantine / Disable Selected</button>
+      <!-- SUB 1A: MALWARE & SINGLE-FILE SCANNER -->
+      <div id="sub-sec-scan" class="sub-panel active">
+        <div class="card">
+          <h2>System Malware &amp; Suspicious Program Scanner</h2>
+          <p class="desc">
+            Combines your native AV engine (<b>Microsoft Defender</b> on Windows / <b>ClamAV</b> on macOS &amp; Linux) with a deep local hunt for disguised executables (like <code>.mkv.exe</code> or <code>.mkv.sh</code>),
+            hidden scripts in your Movies/TV/Anime/Downloads folders, unsigned Startup/Persistence entries,
+            active Botnet C2 connections, and suspicious processes — then uses your active local Ollama AI to explain every finding in plain English.
+            Nothing is ever quarantined or removed until you check and approve it.
+          </p>
+          <div class="opt-box">
+            <div class="opt-group">
+              <span class="opt-label">Scan Scope</span>
+              <select id="secScanMode" style="min-width:300px;background:#090e1d;color:var(--text);border:1px solid var(--border);padding:8px 12px;border-radius:8px;font-size:13px;">
+                <option value="quick_ai">Quick Scan — Native AV + Media/Downloads + Startup + C2 Network</option>
+                <option value="media_downloads">Fast Hunt — Media Drives, Downloads, Startup &amp; C2 Network (Skip AV CLI)</option>
+                <option value="full_defender">Deep Full System Scan — Full Native AV + All Shield Checks</option>
+              </select>
+              <button class="btn primary" id="btnSecQuick" onclick="startSecurityScan(document.getElementById('secScanMode').value)">Start Security Scan</button>
+              <button class="btn" onclick="updatePoliciesNow('secLog')">Update Policies Only</button>
+            </div>
+            <div class="opt-group">
+              <span class="opt-label">Options</span>
+              <label class="chip-chk"><input type="checkbox" id="secAutoPolicy" checked /> Auto-update Threat Policies &amp; AV</label>
+              <label class="chip-chk"><input type="checkbox" id="secUseAi" checked /> Explain Findings with Local AI</label>
+            </div>
           </div>
+          <div class="log-box" id="secLog"></div>
         </div>
-        <div class="stats-strip" id="secStats"></div>
-        <div class="log-box" id="secApplyLog" style="margin-bottom:12px;"></div>
-        <div id="secTableWrap"></div>
+
+        <div class="card" id="secResultsCard" style="display:none;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+            <h2 style="margin:0;">Security Scan Findings (Review &amp; Approve)</h2>
+            <div class="btn-row">
+              <button class="btn" onclick="toggleAllCheckboxes('sec-chk', true)">Select All</button>
+              <button class="btn" onclick="toggleAllCheckboxes('sec-chk', false)">Select None</button>
+              <button class="btn danger" onclick="applySelectedSecurity()">Quarantine / Disable Selected</button>
+            </div>
+          </div>
+          <div class="stats-strip" id="secStats"></div>
+          <div class="log-box" id="secApplyLog" style="margin-bottom:12px;"></div>
+          <div id="secTableWrap"></div>
+        </div>
+
+        <div class="card">
+          <h2>Scan a Single File On-Demand</h2>
+          <p class="desc">Paste any file path (or right-click any file in your File Manager &rarr; <b>Scan with Local Guardian AI</b>).</p>
+          <div class="chat-input-row">
+            <input type="text" id="singleFilePath" placeholder="e.g. C:\Users\...\Downloads\setup.exe or ~/Downloads/file.sh" />
+            <button class="btn primary" id="btnScanSingle" onclick="scanSingleFile()">Scan File</button>
+          </div>
+          <div class="log-box" id="singleFileLog"></div>
+          <div id="singleFileResult" style="margin-top:12px;"></div>
+        </div>
+      </div>
+
+      <!-- SUB 1B: REAL-TIME SHIELD & RANSOMWARE CANARY -->
+      <div id="sub-sec-shield" class="sub-panel">
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+            <div>
+              <h2>Ransomware Canary Tripwire</h2>
+              <p class="desc" style="margin-bottom:0;">
+                Places hidden, Jellyfin-safe decoy files (<code>00_lg_canary_*</code>) across Downloads, Documents, Desktop, and Media libraries and verifies their SHA-256 integrity every <b>1.5 seconds</b>. If ransomware modifies, encrypts, or renames any decoy, it fires an immediate Critical alert, lists unsigned suspect processes, and can optionally auto-freeze them.
+              </p>
+            </div>
+            <div class="btn-row">
+              <button class="btn primary" onclick="deployCanaries()">Deploy / Repair Canaries</button>
+              <button class="btn" onclick="runCanaryDrill()">Run Safe Ransomware Drill</button>
+              <button class="btn danger" onclick="removeCanaries()">Remove Canaries</button>
+            </div>
+          </div>
+          <div class="toggle-row">
+            <label><input type="checkbox" id="chkAutoSuspend" onchange="toggleAutoSuspend()" /> Emergency Brake: Auto-suspend (freeze) unsigned high-activity suspect processes when a canary trips</label>
+          </div>
+          <div class="stats-strip" id="canaryStats"></div>
+          <div class="ai-note" id="canaryFoldersNote"></div>
+        </div>
+
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+            <div>
+              <h2>Real-Time Folder Shield (Alert &amp; Hold)</h2>
+              <p class="desc" style="margin-bottom:0;">
+                Watches Downloads, Temp, and your Media libraries continuously for newly dropped executables, scripts, double-extension traps, and malware SHA-256 matches. Alerts via native desktop notification &amp; holds items for your 1-click Quarantine or Allowlist approval.
+              </p>
+            </div>
+            <div class="btn-row">
+              <button class="btn primary" id="btnShieldToggle" onclick="toggleShield()">Toggle Shield</button>
+              <button class="btn" id="btnCtxMenu" onclick="toggleContextMenu()">File Manager Right-Click Menu</button>
+            </div>
+          </div>
+          <div class="stats-strip" id="shieldStats" style="margin-top:14px;"></div>
+          <h3 style="font-size:14px;margin:14px 0 8px;">Live Real-Time Shield Alerts</h3>
+          <div id="shieldAlertsWrap"></div>
+        </div>
+      </div>
+
+      <!-- SUB 1C: THREAT POLICIES & ALLOW/BLOCKLISTS -->
+      <div id="sub-sec-policies" class="sub-panel">
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+            <div>
+              <h2>Threat Intelligence Policy Database</h2>
+              <p class="desc" style="margin-bottom:0;">
+                Automatically updates before scans from <b>Malicious-Hash</b> (50k+ SHA-256 malware hashes), <b>IPsum &amp; Feodo Tracker</b> (16k+ active malicious/botnet C2 IPs), <b>URLhaus Filter</b> (active malware domains), and local behavioral detection rules (<code>policies/detection_rules.json</code>).
+              </p>
+            </div>
+            <button class="btn primary" onclick="updatePoliciesNow('policyLog')">Update All Policies Now</button>
+          </div>
+          <div class="stats-strip" id="policyStats" style="margin-top:14px;"></div>
+          <div class="log-box" id="policyLog"></div>
+        </div>
+
+        <div class="card">
+          <h2>Custom Allowlist &amp; Blocklist Policies</h2>
+          <p class="desc">Allowlist trusted apps (so they aren't flagged again) or add custom SHA-256 hashes / C2 IPs to always block.</p>
+          <div class="btn-row" style="margin-bottom:12px;">
+            <select id="polTarget" style="background:#090e1d;color:var(--text);border:1px solid var(--border);padding:8px 10px;border-radius:8px;">
+              <option value="allowlist">Allowlist (Trust)</option>
+              <option value="blocklist">Blocklist (Always Flag)</option>
+            </select>
+            <select id="polKind" style="background:#090e1d;color:var(--text);border:1px solid var(--border);padding:8px 10px;border-radius:8px;">
+              <option value="path">File/Folder Path</option>
+              <option value="name">App/Startup Name</option>
+              <option value="sha256">SHA-256 Hash</option>
+              <option value="ip">IP Address</option>
+            </select>
+            <input type="text" id="polValue" placeholder="Path, name, SHA-256, or IP..." style="flex:1;min-width:220px;background:#090e1d;color:var(--text);border:1px solid var(--border);padding:8px 12px;border-radius:8px;" />
+            <input type="text" id="polNote" placeholder="Note (optional)" style="width:180px;background:#090e1d;color:var(--text);border:1px solid var(--border);padding:8px 12px;border-radius:8px;" />
+            <button class="btn primary" onclick="addCustomPolicy()">Add Policy</button>
+          </div>
+          <div id="customPoliciesWrap"></div>
+        </div>
       </div>
     </section>
 
-    <!-- TAB 1B: GUARDIAN SHIELD & POLICIES -->
-    <section id="tab-shield" class="tab-panel">
-      <div class="card">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-          <div>
-            <h2>Ransomware Canary Tripwire</h2>
-            <p class="desc" style="margin-bottom:0;">
-              Places hidden, Jellyfin-safe decoy files (<code>00_lg_canary_*</code>) across Downloads, Documents, Desktop, and Media libraries and verifies their SHA-256 integrity every <b>1.5 seconds</b>. If ransomware modifies, encrypts, or renames any decoy, it fires an immediate Critical alert, lists unsigned suspect processes, and can optionally auto-freeze them.
-            </p>
-          </div>
-          <div class="btn-row">
-            <button class="btn primary" onclick="deployCanaries()">Deploy / Repair Canaries</button>
-            <button class="btn" onclick="runCanaryDrill()">Run Safe Ransomware Drill</button>
-            <button class="btn danger" onclick="removeCanaries()">Remove Canaries</button>
-          </div>
-        </div>
-        <div class="toggle-row">
-          <label><input type="checkbox" id="chkAutoSuspend" onchange="toggleAutoSuspend()" /> Emergency Brake: Auto-suspend (freeze) unsigned high-activity suspect processes when a canary trips</label>
-        </div>
-        <div class="stats-strip" id="canaryStats"></div>
-        <div class="ai-note" id="canaryFoldersNote"></div>
-      </div>
-
-      <div class="card">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-          <div>
-            <h2>Real-Time Folder Shield (Alert &amp; Hold)</h2>
-            <p class="desc" style="margin-bottom:0;">
-              Watches Downloads, Temp, and your Media libraries continuously for newly dropped executables, scripts, double-extension traps, and MalwareBazaar SHA-256 matches. Alerts via Windows Notification &amp; holds items for your 1-click Quarantine or Allowlist approval.
-            </p>
-          </div>
-          <div class="btn-row">
-            <button class="btn primary" id="btnShieldToggle" onclick="toggleShield()">Toggle Shield</button>
-            <button class="btn" id="btnCtxMenu" onclick="toggleContextMenu()">File Explorer Right-Click Menu</button>
-          </div>
-        </div>
-        <div class="stats-strip" id="shieldStats" style="margin-top:14px;"></div>
-        <h3 style="font-size:14px;margin:14px 0 8px;">Live Real-Time Shield Alerts</h3>
-        <div id="shieldAlertsWrap"></div>
-      </div>
-
-      <div class="card">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-          <div>
-            <h2>Threat Intelligence Policy Database</h2>
-            <p class="desc" style="margin-bottom:0;">
-              Automatically updates before scans from <b>Malicious-Hash</b> (50k+ SHA-256 malware hashes), <b>IPsum &amp; Feodo Tracker</b> (16k+ active malicious/botnet C2 IPs), <b>URLhaus Filter</b> (active malware domains), and local behavioral detection rules (<code>policies/detection_rules.json</code>).
-            </p>
-          </div>
-          <button class="btn primary" onclick="updatePoliciesNow('policyLog')">Update All Policies Now</button>
-        </div>
-        <div class="stats-strip" id="policyStats" style="margin-top:14px;"></div>
-        <div class="log-box" id="policyLog"></div>
-      </div>
-
-      <div class="card">
-        <h2>Scan a Single File On-Demand</h2>
-        <p class="desc">Paste any file path (or right-click any file in Windows File Explorer &rarr; <b>Scan with Local Guardian AI</b>).</p>
-        <div class="chat-input-row">
-          <input type="text" id="singleFilePath" placeholder="e.g. C:\Users\...\Downloads\setup.exe" />
-          <button class="btn primary" id="btnScanSingle" onclick="scanSingleFile()">Scan File</button>
-        </div>
-        <div class="log-box" id="singleFileLog"></div>
-        <div id="singleFileResult" style="margin-top:12px;"></div>
-      </div>
-
-      <div class="card">
-        <h2>Custom Allowlist &amp; Blocklist Policies</h2>
-        <p class="desc">Allowlist trusted apps (so they aren't flagged again) or add custom SHA-256 hashes / C2 IPs to always block.</p>
-        <div class="btn-row" style="margin-bottom:12px;">
-          <select id="polTarget" style="background:#090e1d;color:var(--text);border:1px solid var(--border);padding:8px 10px;border-radius:8px;">
-            <option value="allowlist">Allowlist (Trust)</option>
-            <option value="blocklist">Blocklist (Always Flag)</option>
-          </select>
-          <select id="polKind" style="background:#090e1d;color:var(--text);border:1px solid var(--border);padding:8px 10px;border-radius:8px;">
-            <option value="path">File/Folder Path</option>
-            <option value="name">App/Startup Name</option>
-            <option value="sha256">SHA-256 Hash</option>
-            <option value="ip">IP Address</option>
-          </select>
-          <input type="text" id="polValue" placeholder="Path, name, SHA-256, or IP..." style="flex:1;min-width:220px;background:#090e1d;color:var(--text);border:1px solid var(--border);padding:8px 12px;border-radius:8px;" />
-          <input type="text" id="polNote" placeholder="Note (optional)" style="width:180px;background:#090e1d;color:var(--text);border:1px solid var(--border);padding:8px 12px;border-radius:8px;" />
-          <button class="btn primary" onclick="addCustomPolicy()">Add Policy</button>
-        </div>
-        <div id="customPoliciesWrap"></div>
-      </div>
-    </section>
-
-    <!-- TAB 2: MEDIA ORGANIZER -->
+    <!-- TAB 2: UNIFIED MEDIA HUB (ORGANIZER + COMPRESSOR + SERVICES) -->
     <section id="tab-media" class="tab-panel">
-      <div class="card">
-        <h2>Jellyfin &amp; VLC Media Cleanup &amp; Organization</h2>
-        <p class="desc">
-          Maintains and verifies your configured <b>Movies</b> (with <code>Collections\</code>), <b>TV Shows</b>, and <b>Anime</b>
-          libraries for Jellyfin &amp; VLC (relocating misplaced <code>.cbz</code> manga archives). Automatically skips active
-          qBittorrent transfers, verifies video playability with <code>ffprobe</code>, and <b>strictly safeguards all subtitles, audio tracks, and fonts</b>.
-        </p>
-        <div class="toggle-row" id="mediaLibToggles">
-          <label><input type="checkbox" class="lib-chk" value="movies" checked /> Movies</label>
-          <label><input type="checkbox" class="lib-chk" value="tv" checked /> TV Shows</label>
-          <label><input type="checkbox" class="lib-chk" value="anime" checked /> Anime</label>
-          <label><input type="checkbox" id="mediaDeepProbe" /> Deep <code>ffprobe</code> check every video (thorough, takes longer)</label>
-          <label><input type="checkbox" id="mediaUseAi" checked /> Use active Local AI model for naming &amp; Collections</label>
-        </div>
-        <div class="btn-row">
-          <button class="btn primary" id="btnMediaPreview" onclick="startMediaPreview()">Scan &amp; Preview Changes (Dry Run)</button>
-        </div>
-        <div class="log-box" id="mediaLog"></div>
+      <div class="subtabs" data-parent="media">
+        <button class="subtab-btn active" data-sub="media-organize" onclick="switchSubTab('media','media-organize')">Organizer &amp; Deduplicator</button>
+        <button class="subtab-btn" data-sub="media-compress" onclick="switchSubTab('media','media-compress')">FFmpeg Compressor</button>
+        <button class="subtab-btn" data-sub="media-services" onclick="switchSubTab('media','media-services')">Streaming Services &amp; AI Channels</button>
       </div>
 
-      <div class="card" id="mediaResultsCard" style="display:none;">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
-          <h2 style="margin:0;">Proposed Media Changes (Preview &amp; 1-Click Approve)</h2>
-          <div class="btn-row">
-            <button class="btn" onclick="toggleAllCheckboxes('media-chk', true)">Select All</button>
-            <button class="btn" onclick="toggleAllCheckboxes('media-chk', false)">Select None</button>
-            <button class="btn success" onclick="applySelectedMedia()">Approve &amp; Apply Selected</button>
-          </div>
-        </div>
-        <div class="stats-strip" id="mediaStats"></div>
-        <div class="log-box" id="mediaApplyLog" style="margin-bottom:12px;"></div>
-        <div id="mediaTableWrap"></div>
-      </div>
-    </section>
-
-    <!-- TAB 2A: MEDIA COMPRESSOR -->
-    <section id="tab-compress" class="tab-panel">
-      <div class="card">
-        <h2>FFmpeg Hardware-Accelerated Media Compressor</h2>
-        <p class="desc">
-          Finds bulky H.264 / AVI / high-bitrate video files across your media drives and shrinks them to <b>HEVC (AMD RX 580 GPU)</b> or <b>AV1 (SVT-AV1)</b> while preserving <b>every Dual Audio track, subtitle, font, and chapter</b> (<code>-map 0 -c:a copy -c:s copy -c:t copy</code>). Every encode writes to a temporary file first, verifies playability &amp; duration with <code>ffprobe</code>, and automatically keeps the original if less than 10% space is saved.
-        </p>
-        <div class="stats-strip" id="cmpEngineStats"></div>
-        <div class="toggle-row">
-          <label><input type="checkbox" class="cmp-lib-chk" value="movies" checked /> Movies</label>
-          <label><input type="checkbox" class="cmp-lib-chk" value="tv" checked /> TV Shows</label>
-          <label><input type="checkbox" class="cmp-lib-chk" value="anime" checked /> Anime</label>
-          <label>Min file size (MB): <input type="number" id="cmpMinMb" value="300" min="50" max="50000" style="width:82px;background:#090e1d;color:var(--text);border:1px solid var(--border);padding:4px 8px;border-radius:6px;" /></label>
-          <label>Also flag HEVC over (Mbps): <input type="number" id="cmpHevcMbps" value="8" min="2" max="100" step="1" style="width:66px;background:#090e1d;color:var(--text);border:1px solid var(--border);padding:4px 8px;border-radius:6px;" /></label>
-        </div>
-        <div class="btn-row" style="margin-bottom:12px;">
-          <select id="cmpPreset" style="min-width:300px;background:#090e1d;color:var(--text);border:1px solid var(--border);padding:9px 12px;border-radius:9px;font-size:13px;"></select>
-          <select id="cmpReplaceMode" style="background:#090e1d;color:var(--text);border:1px solid var(--border);padding:9px 12px;border-radius:9px;font-size:13px;">
-            <option value="recycle">After verify: Move original to Recycle Bin (Safe Undo)</option>
-            <option value="delete">After verify: Delete original immediately (Max Free Space)</option>
-          </select>
-          <button class="btn primary" id="btnCmpScan" onclick="startCompressScan()">Scan for Space-Saving Candidates</button>
-        </div>
-        <div class="ai-note" id="cmpPresetDesc"></div>
-        <div class="log-box" id="cmpScanLog"></div>
-      </div>
-
-      <div class="card" id="cmpQueueCard" style="display:none;">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
-          <h2 style="margin:0;">Active Compression Queue</h2>
-          <button class="btn danger" id="btnCmpStop" onclick="stopCompressQueue()">Stop Queue</button>
-        </div>
-        <div class="stats-strip" id="cmpQueueStats"></div>
-        <div style="margin-bottom:8px;font-size:13px;" id="cmpCurrentLabel"></div>
-        <div class="bar" style="height:10px;margin-bottom:12px;"><div id="cmpProgressFill" style="width:0%"></div></div>
-        <div class="log-box visible" id="cmpQueueLog"></div>
-      </div>
-
-      <div class="card" id="cmpResultsCard" style="display:none;">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
-          <h2 style="margin:0;">Compression Candidates (Sorted by Most Space Saved)</h2>
-          <div class="btn-row">
-            <button class="btn" onclick="toggleAllCheckboxes('cmp-chk', true)">Select All</button>
-            <button class="btn" onclick="toggleAllCheckboxes('cmp-chk', false)">Select None</button>
-            <button class="btn" onclick="selectTopCandidates(10)">Select Top 10</button>
-            <button class="btn success" id="btnCmpStart" onclick="startSelectedCompress()">Compress Selected Files</button>
-          </div>
-        </div>
-        <div class="stats-strip" id="cmpScanStats"></div>
-        <div id="cmpTableWrap"></div>
-      </div>
-    </section>
-
-    <!-- TAB 2B: MEDIA HUB SERVICES -->
-    <section id="tab-ampchor" class="tab-panel">
-      <div class="card">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-          <div>
-            <h2>Connected Streaming &amp; Companion Services</h2>
-            <p class="desc" style="margin-bottom:0;">
-              Switch between <b>Ampchor</b>, <b>Jellyfin</b>, or add any custom local service (Plex, Emby, Kodi, Sonarr, Navidrome, etc.). All services appear in the top header status dropdown with live health dots, 1-click launch, Web UI open, and Guardian Shield allowlisting.
-            </p>
+      <!-- SUB 2A: MEDIA LIBRARY ORGANIZER & DEDUPLICATOR -->
+      <div id="sub-media-organize" class="sub-panel active">
+        <div class="card">
+          <h2>Media Library Cleanup, Deduplication &amp; Organization</h2>
+          <p class="desc">
+            Keeps ONLY the single best-quality playable copy of every Movie, TV episode, and Anime — automatically ranking duplicates via <code>ffprobe</code> (resolution, Dual Audio, Uncensored/BluRay, subtitles), removing <b>sample clips, extra <code>.txt</code> files, <code>.nfo</code>/<code>.url</code>/promo spam, and corrupt videos</b>, while <b>strictly safeguarding all subtitles, audio tracks, fonts, and active downloads</b>.
+          </p>
+          <div class="opt-box">
+            <div class="opt-group" id="mediaLibToggles">
+              <span class="opt-label">Libraries</span>
+              <label class="chip-chk"><input type="checkbox" class="lib-chk" value="movies" checked /> Movies</label>
+              <label class="chip-chk"><input type="checkbox" class="lib-chk" value="tv" checked /> TV Shows</label>
+              <label class="chip-chk"><input type="checkbox" class="lib-chk" value="anime" checked /> Anime</label>
+            </div>
+            <div class="opt-group">
+              <span class="opt-label">Clean &amp; Sort</span>
+              <label class="chip-chk"><input type="checkbox" id="mediaFindDups" checked /> Remove Duplicates (Keep Best Quality)</label>
+              <label class="chip-chk"><input type="checkbox" id="mediaCleanJunk" checked /> Remove Samples, Extra .txt &amp; Trash</label>
+              <label class="chip-chk"><input type="checkbox" id="mediaOrganize" checked /> Organize Folders &amp; Collections</label>
+              <label class="chip-chk"><input type="checkbox" id="mediaUseAi" checked /> Local AI Naming</label>
+              <label class="chip-chk"><input type="checkbox" id="mediaDeepProbe" /> Deep ffprobe Every Video</label>
+            </div>
           </div>
           <div class="btn-row">
-            <button class="btn primary" onclick="openAddServiceModal()">+ Add Custom Service</button>
-            <button class="btn" onclick="loadAmpchorStatus()">Refresh Services</button>
+            <button class="btn primary" id="btnMediaPreview" onclick="startMediaPreview()">Scan &amp; Preview Changes (Dry Run)</button>
           </div>
+          <div class="log-box" id="mediaLog"></div>
         </div>
-        <div class="stats-strip" id="ampStats" style="margin-top:14px;"></div>
-        <div id="servicesTableWrap"></div>
+
+        <div class="card" id="mediaResultsCard" style="display:none;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+            <h2 style="margin:0;">Proposed Media Changes (Preview &amp; 1-Click Approve)</h2>
+            <div class="btn-row">
+              <button class="btn" onclick="selectVisibleMedia(true)">Select Visible</button>
+              <button class="btn" onclick="selectVisibleMedia(false)">Deselect Visible</button>
+              <button class="btn success" onclick="applySelectedMedia()">Approve &amp; Apply Selected</button>
+            </div>
+          </div>
+          <div class="stats-strip" id="mediaStats"></div>
+          <div class="filter-row" id="mediaFilterBar"></div>
+          <div class="log-box" id="mediaApplyLog" style="margin-bottom:12px;"></div>
+          <div id="mediaTableWrap"></div>
+        </div>
       </div>
 
-      <div class="card">
-        <h2>Guardian-Verified Libraries Ready for Your Media Hub</h2>
-        <p class="desc">Click <b>Copy Path</b> to add these clean, <code>ffprobe</code>-verified, Canary-protected libraries directly into Ampchor, Jellyfin, or any custom streaming service.</p>
-        <div id="ampLibsWrap"></div>
+      <!-- SUB 2B: FFmpeg MEDIA COMPRESSOR -->
+      <div id="sub-media-compress" class="sub-panel">
+        <div class="card">
+          <h2>FFmpeg Hardware-Accelerated Media Compressor</h2>
+          <p class="desc">
+            Finds bulky H.264 / AVI / high-bitrate video files across your media libraries and shrinks them to <b>Hardware GPU HEVC</b> (AMD AMF, Apple VideoToolbox, NVIDIA NVENC, Intel QSV, Linux VA-API) or <b>AV1 (SVT-AV1)</b> while preserving <b>every Dual Audio track, subtitle, font, and chapter</b> (<code>-map 0 -c:a copy -c:s copy -c:t copy</code>). Every encode writes to a temporary file first, verifies playability &amp; duration with <code>ffprobe</code>, and automatically keeps the original if less than 10% space is saved.
+          </p>
+          <div class="stats-strip" id="cmpEngineStats"></div>
+          <div class="opt-box">
+            <div class="opt-group">
+              <span class="opt-label">Libraries</span>
+              <label class="chip-chk"><input type="checkbox" class="cmp-lib-chk" value="movies" checked /> Movies</label>
+              <label class="chip-chk"><input type="checkbox" class="cmp-lib-chk" value="tv" checked /> TV Shows</label>
+              <label class="chip-chk"><input type="checkbox" class="cmp-lib-chk" value="anime" checked /> Anime</label>
+              <label class="chip-chk">Min MB: <input type="number" id="cmpMinMb" value="300" min="50" max="50000" style="width:74px;background:#090e1d;color:var(--text);border:1px solid var(--border);padding:3px 6px;border-radius:6px;" /></label>
+              <label class="chip-chk">HEVC over Mbps: <input type="number" id="cmpHevcMbps" value="8" min="2" max="100" step="1" style="width:58px;background:#090e1d;color:var(--text);border:1px solid var(--border);padding:3px 6px;border-radius:6px;" /></label>
+            </div>
+            <div class="opt-group">
+              <span class="opt-label">Encoder &amp; Action</span>
+              <select id="cmpPreset" style="min-width:290px;background:#090e1d;color:var(--text);border:1px solid var(--border);padding:8px 12px;border-radius:8px;font-size:13px;"></select>
+              <select id="cmpReplaceMode" style="background:#090e1d;color:var(--text);border:1px solid var(--border);padding:8px 12px;border-radius:8px;font-size:13px;">
+                <option value="recycle">After verify: Move original to Recycle Bin / Trash (Safe Undo)</option>
+                <option value="delete">After verify: Delete original immediately (Max Free Space)</option>
+              </select>
+              <button class="btn primary" id="btnCmpScan" onclick="startCompressScan()">Scan for Space-Saving Candidates</button>
+            </div>
+          </div>
+          <div class="ai-note" id="cmpPresetDesc"></div>
+          <div class="log-box" id="cmpScanLog"></div>
+        </div>
+
+        <div class="card" id="cmpQueueCard" style="display:none;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+            <h2 style="margin:0;">Active Compression Queue</h2>
+            <button class="btn danger" id="btnCmpStop" onclick="stopCompressQueue()">Stop Queue</button>
+          </div>
+          <div class="stats-strip" id="cmpQueueStats"></div>
+          <div style="margin-bottom:8px;font-size:13px;" id="cmpCurrentLabel"></div>
+          <div class="bar" style="height:10px;margin-bottom:12px;"><div id="cmpProgressFill" style="width:0%"></div></div>
+          <div class="log-box visible" id="cmpQueueLog"></div>
+        </div>
+
+        <div class="card" id="cmpResultsCard" style="display:none;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+            <h2 style="margin:0;">Compression Candidates (Sorted by Most Space Saved)</h2>
+            <div class="btn-row">
+              <button class="btn" onclick="toggleAllCheckboxes('cmp-chk', true)">Select All</button>
+              <button class="btn" onclick="toggleAllCheckboxes('cmp-chk', false)">Select None</button>
+              <button class="btn" onclick="selectTopCandidates(10)">Select Top 10</button>
+              <button class="btn success" id="btnCmpStart" onclick="startSelectedCompress()">Compress Selected Files</button>
+            </div>
+          </div>
+          <div class="stats-strip" id="cmpScanStats"></div>
+          <div id="cmpTableWrap"></div>
+        </div>
       </div>
 
-      <div class="card">
-        <h2>Local AI Channel &amp; Playlist Builder</h2>
-        <p class="desc">Let your offline Local AI scan the real titles in your Movies, TV, and Anime libraries and design custom 24/7 channels (AmpTV) or themed playlists.</p>
-        <div class="chat-input-row">
-          <input type="text" id="amptvTheme" placeholder="Optional mood/theme (e.g., Late-Night Sci-Fi &amp; Anime, Comedy Marathon, Action Weekend)..." />
-          <button class="btn primary" id="btnAmpTv" onclick="generateAmpTv()">Generate Channel Lineups</button>
+      <!-- SUB 2C: STREAMING SERVICES & AI CHANNELS -->
+      <div id="sub-media-services" class="sub-panel">
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+            <div>
+              <h2>Connected Streaming &amp; Companion Services</h2>
+              <p class="desc" style="margin-bottom:0;">
+                Switch between <b>Ampchor</b>, <b>Jellyfin</b>, or add any custom local service (Plex, Emby, Kodi, Sonarr, Navidrome, etc.). All services appear in the top header status dropdown with live health dots, 1-click launch, Web UI open, and Guardian Shield allowlisting.
+              </p>
+            </div>
+            <div class="btn-row">
+              <button class="btn primary" onclick="openAddServiceModal()">+ Add Custom Service</button>
+              <button class="btn" onclick="loadAmpchorStatus()">Refresh Services</button>
+            </div>
+          </div>
+          <div class="stats-strip" id="ampStats" style="margin-top:14px;"></div>
+          <div id="servicesTableWrap"></div>
         </div>
-        <div class="log-box" id="amptvLog"></div>
-        <div id="amptvResult" class="msg ai" style="display:none;max-width:100%;margin-top:12px;"></div>
+
+        <div class="card">
+          <h2>Guardian-Verified Libraries Ready for Your Media Hub</h2>
+          <p class="desc">Click <b>Copy Path</b> to add these clean, <code>ffprobe</code>-verified, Canary-protected libraries directly into Ampchor, Jellyfin, or any custom streaming service.</p>
+          <div id="ampLibsWrap"></div>
+        </div>
+
+        <div class="card">
+          <h2>Local AI Channel &amp; Playlist Builder</h2>
+          <p class="desc">Let your offline Local AI scan the real titles in your Movies, TV, and Anime libraries and design custom 24/7 channels (AmpTV) or themed playlists.</p>
+          <div class="chat-input-row">
+            <input type="text" id="amptvTheme" placeholder="Optional mood/theme (e.g., Late-Night Sci-Fi &amp; Anime, Comedy Marathon, Action Weekend)..." />
+            <button class="btn primary" id="btnAmpTv" onclick="generateAmpTv()">Generate Channel Lineups</button>
+          </div>
+          <div class="log-box" id="amptvLog"></div>
+          <div id="amptvResult" class="msg ai" style="display:none;max-width:100%;margin-top:12px;"></div>
+        </div>
       </div>
     </section>
 
@@ -755,9 +1012,9 @@
     <section id="tab-chat" class="tab-panel">
       <div class="card">
         <h2>Ask Local Guardian AI (100% Offline)</h2>
-        <p class="desc">Ask about a suspicious filename, a Windows startup item, or how a movie/anime series should be organized for Jellyfin.</p>
+        <p class="desc">Ask about a suspicious filename, a startup item, or how a movie/anime series should be organized for Jellyfin or Ampchor.</p>
         <div class="chat-box" id="chatBox">
-          <div class="msg ai"><img src="/static/logo.png" alt="" class="chat-avatar" />Hi! I'm running 100% locally on your PC via Ollama. Ask me anything about suspicious files, Windows security, Ampchor/Jellyfin media hubs, or organizing your Movies, TV, and Anime drives!</div>
+          <div class="msg ai"><img src="/static/logo.png" alt="" class="chat-avatar" />Hi! I'm running 100% locally on your computer via Ollama. Ask me anything about suspicious files, system security, Ampchor/Jellyfin media hubs, or organizing your Movies, TV, and Anime libraries!</div>
         </div>
         <div class="chat-input-row">
           <input type="text" id="chatInput" placeholder="e.g., Is a .lnk file inside a movie folder safe? Or how should I organize Attack on Titan?" onkeydown="if(event.key==='Enter') sendChat()" />
@@ -769,7 +1026,7 @@
 
   <footer class="brand-footer">
     <span class="left"><img src="/static/logo.png" alt="Local Guardian AI" /> <b>Local Guardian AI</b> &mdash; Offline Security Shield, Ransomware Canary &amp; Media Hub Suite</span>
-    <span>Bound strictly to <code>127.0.0.1</code> &bull; Preview &amp; 1-Click Approve</span>
+    <span><span id="osBadge">Cross-Platform</span> &bull; Bound strictly to <code>127.0.0.1</code> &bull; Preview &amp; 1-Click Approve</span>
   </footer>
 
   <div class="modal-backdrop" id="addServiceModal" onclick="if(event.target===this) closeAddServiceModal()">
@@ -815,16 +1072,19 @@
 
     document.querySelectorAll('.tab-btn').forEach(btn => {
       btn.addEventListener('click', () => {
-        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-        document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
-        btn.classList.add('active');
-        document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
-        if (btn.dataset.tab === 'quarantine') loadQuarantineAndHistory();
-        if (btn.dataset.tab === 'shield') loadShieldAndPolicies();
-        if (btn.dataset.tab === 'compress') loadCompressorStatus();
-        if (btn.dataset.tab === 'ampchor') loadAmpchorStatus();
+        switchTab(btn.dataset.tab);
       });
     });
+
+    function switchSubTab(parentTab, subId) {
+      const panel = document.getElementById('tab-' + parentTab);
+      if (!panel) return;
+      panel.querySelectorAll('.subtab-btn').forEach(b => b.classList.toggle('active', b.dataset.sub === subId));
+      panel.querySelectorAll('.sub-panel').forEach(p => p.classList.toggle('active', p.id === 'sub-' + subId));
+      if (subId === 'sec-shield' || subId === 'sec-policies') loadShieldAndPolicies();
+      if (subId === 'media-compress') loadCompressorStatus();
+      if (subId === 'media-services') loadAmpchorStatus();
+    }
 
     function showToast(msg) {
       const el = document.getElementById('toast');
@@ -852,13 +1112,26 @@
       return await res.json();
     }
 
-    function switchTab(tabId) {
-      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tabId));
-      document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'tab-' + tabId));
-      if (tabId === 'quarantine') loadQuarantineAndHistory();
-      if (tabId === 'shield') loadShieldAndPolicies();
-      if (tabId === 'compress') loadCompressorStatus();
-      if (tabId === 'ampchor') loadAmpchorStatus();
+    function switchTab(tabId, subId = null) {
+      // Map legacy/shortcut IDs cleanly into the unified Security & Shield and Media Hub tabs
+      const routeMap = {
+        security:   { tab: 'security', sub: subId || 'sec-scan' },
+        shield:     { tab: 'security', sub: 'sec-shield' },
+        policies:   { tab: 'security', sub: 'sec-policies' },
+        media:      { tab: 'media',    sub: subId || 'media-organize' },
+        compress:   { tab: 'media',    sub: 'media-compress' },
+        ampchor:    { tab: 'media',    sub: 'media-services' },
+        quarantine: { tab: 'quarantine', sub: null },
+        chat:       { tab: 'chat',       sub: null },
+      };
+      const target = routeMap[tabId] || { tab: tabId, sub: subId };
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === target.tab));
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'tab-' + target.tab));
+      if (target.sub) {
+        switchSubTab(target.tab, target.sub);
+      }
+      if (target.tab === 'security') loadShieldAndPolicies();
+      if (target.tab === 'quarantine') loadQuarantineAndHistory();
     }
 
     function toggleDrop(id, evt) {
@@ -961,22 +1234,37 @@
         shMenu.innerHTML = `
           <div class="drop-header">Canaries: ${can.healthy_count || 0}/${can.deployed_count || 0} &bull; Policies: ${((s.policies && s.policies.total_indicators) || 0).toLocaleString()}</div>
           <button class="drop-item" onclick="closeAllDrops(); toggleShield()"><span class="left"><span class="dot ${window._shieldRunning ? 'warn' : 'ok'}"></span>${window._shieldRunning ? 'Pause Real-Time Shield' : 'Start Real-Time Shield'}</span></button>
-          <button class="drop-item" onclick="closeAllDrops(); switchTab('shield'); updatePoliciesNow('policyLog')"><span class="left">Update Threat Policies Now</span></button>
+          <button class="drop-item" onclick="closeAllDrops(); switchTab('policies'); updatePoliciesNow('policyLog')"><span class="left">Update Threat Policies Now</span></button>
           <button class="drop-item" onclick="closeAllDrops(); switchTab('shield'); runCanaryDrill()"><span class="left">Run Safe Ransomware Drill</span></button>
           <div class="drop-sep"></div>
-          <button class="drop-item" onclick="closeAllDrops(); switchTab('shield')"><span class="left">Open Shield &amp; Policies</span></button>
+          <button class="drop-item" onclick="closeAllDrops(); switchTab('shield')"><span class="left">Open Shield &amp; Canary</span></button>
         `;
 
-        // 4. Unified Defender Status + Quick Actions Dropdown
+        // Update live open-alerts badges on Security & Shield tab + subtab
+        const openAlerts = Number(sh.open_alerts || 0);
+        ['secTabBadge', 'shieldSubBadge'].forEach(bid => {
+          const b = document.getElementById(bid);
+          if (b) {
+            b.textContent = openAlerts;
+            b.classList.toggle('show', openAlerts > 0);
+          }
+        });
+
+        // 4. Unified AV Engine (Defender / ClamAV / Shield) Status + Quick Actions Dropdown
         const defBtn = document.getElementById('defPillBtn');
         const defMenu = document.getElementById('defMenu');
-        const defOk = !!(s.defender && s.defender.realtime);
-        const defCli = !!(s.defender && s.defender.mpcmdrun_available);
-        defBtn.innerHTML = `<span class="dot ${defOk ? 'ok' : (defCli ? 'warn' : 'bad')}"></span><span>Defender: ${defOk ? 'Active' : (defCli ? 'CLI' : 'Off')}</span><span class="caret">&#9662;</span>`;
+        const avName = (s.defender && s.defender.engine_name) || 'Defender';
+        const shortAv = avName === 'Microsoft Defender' ? 'Defender' : (avName === 'ClamAV' ? 'ClamAV' : 'Shield AV');
+        const defOk = !!(s.defender && (s.defender.realtime || (avName === 'ClamAV' && s.defender.enabled)));
+        const defCli = !!(s.defender && (s.defender.mpcmdrun_available || s.defender.av_available));
+        const osName = (s.platform && s.platform.os_name) || 'Cross-Platform';
+        const osBadgeEl = document.getElementById('osBadge');
+        if (osBadgeEl) osBadgeEl.textContent = osName;
+        defBtn.innerHTML = `<span class="dot ${defOk ? 'ok' : (defCli ? 'warn' : 'bad')}"></span><span>${esc(shortAv)}: ${defOk ? 'Active' : (defCli ? 'CLI' : 'Shield Only')}</span><span class="caret">&#9662;</span>`;
         defMenu.innerHTML = `
-          <div class="drop-header">Signatures: ${esc((s.defender && s.defender.sig_version) || 'Unknown')}</div>
-          <button class="drop-item" onclick="closeAllDrops(); switchTab('security'); startSecurityScan('quick_ai')"><span class="left">Quick Defender + Shield Scan</span></button>
-          <button class="drop-item" onclick="closeAllDrops(); switchTab('security'); updateDefender()"><span class="left">Update Defender Definitions</span></button>
+          <div class="drop-header">${esc(avName)} &bull; ${esc((s.defender && s.defender.sig_version) || 'Ready')}</div>
+          <button class="drop-item" onclick="closeAllDrops(); switchTab('security'); startSecurityScan('quick_ai')"><span class="left">Quick ${esc(shortAv)} + Shield Scan</span></button>
+          <button class="drop-item" onclick="closeAllDrops(); switchTab('security'); updateDefender()"><span class="left">Update ${esc(shortAv)} Definitions</span></button>
           <div class="drop-sep"></div>
           <button class="drop-item" onclick="closeAllDrops(); switchTab('security')"><span class="left">Open Security Guardian</span></button>
         `;
@@ -1068,10 +1356,11 @@
       const logEl = document.getElementById('secLog');
       const useAi = document.getElementById('secUseAi').checked;
       const autoPolicy = document.getElementById('secAutoPolicy').checked;
-      ['btnSecQuick','btnSecMedia','btnSecFull'].forEach(id => document.getElementById(id).disabled = true);
-      const res = await api('/api/security/scan', 'POST', { mode, use_ai: useAi, auto_update_policies: autoPolicy });
+      const btn = document.getElementById('btnSecQuick');
+      if (btn) btn.disabled = true;
+      const res = await api('/api/security/scan', 'POST', { mode: mode || 'quick_ai', use_ai: useAi, auto_update_policies: autoPolicy });
       pollJob(res.job_id, logEl, j => {
-        ['btnSecQuick','btnSecMedia','btnSecFull'].forEach(id => document.getElementById(id).disabled = false);
+        if (btn) btn.disabled = false;
         if (j.status === 'done' && j.result) {
           renderSecurityResults(j.result);
           showToast(`Security scan complete: ${j.result.summary.total_findings} item(s) to review.`);
@@ -1120,7 +1409,7 @@
           <div class="stat-box"><div class="num" style="color:${c.active ? 'var(--ok)' : 'var(--warn)'}">${c.healthy_count || 0} / ${c.deployed_count || 0}</div><div class="lbl">Canary Decoys Armed</div></div>
           <div class="stat-box"><div class="num">${c.folders_count || 0}</div><div class="lbl">Protected Folders</div></div>
           <div class="stat-box"><div class="num" style="color:${(c.tripped_count||0) ? 'var(--critical)' : 'var(--ok)'}">${c.tripped_count || 0}</div><div class="lbl">Tripwires Triggered</div></div>
-          <div class="stat-box"><div class="num" style="font-size:15px;color:${cfa.enabled ? 'var(--ok)' : 'var(--warn)'}">${esc(cfa.label || 'Unknown')}</div><div class="lbl">Windows Controlled Folder Access</div></div>
+          <div class="stat-box"><div class="num" style="font-size:15px;color:${cfa.enabled ? 'var(--ok)' : 'var(--warn)'}">${esc(cfa.label || 'Unknown')}</div><div class="lbl">${(st.platform && !st.platform.is_windows) ? 'OS Folder Guard' : 'Windows Controlled Folder Access'}</div></div>
         `;
         document.getElementById('canaryFoldersNote').textContent = (c.folders && c.folders.length)
           ? 'Armed folders: ' + c.folders.join(' | ')
@@ -1128,7 +1417,8 @@
 
         const s = sh.status || {};
         document.getElementById('btnShieldToggle').textContent = s.running ? 'Pause Real-Time Shield' : 'Start Real-Time Shield';
-        document.getElementById('btnCtxMenu').textContent = st.context_menu_installed ? 'Remove Explorer Right-Click Menu' : 'Install Explorer Right-Click Menu';
+        const menuLbl = (st.platform && st.platform.is_linux) ? 'Linux File Manager Menu' : ((st.platform && st.platform.is_macos) ? 'macOS Quick Action Info' : 'Explorer Right-Click Menu');
+        document.getElementById('btnCtxMenu').textContent = st.context_menu_installed ? `Remove ${menuLbl}` : `Install ${menuLbl}`;
         document.getElementById('shieldStats').innerHTML = `
           <div class="stat-box"><div class="num" style="color:${s.running ? 'var(--ok)' : 'var(--warn)'}">${s.running ? 'ACTIVE' : 'PAUSED'}</div><div class="lbl">Real-Time Mode</div></div>
           <div class="stat-box"><div class="num">${s.files_inspected || 0}</div><div class="lbl">New Files Inspected</div></div>
@@ -1554,17 +1844,30 @@
       }
     }
 
+    let currentMediaFilter = 'ALL';
+
     async function startMediaPreview() {
       const libs = [...document.querySelectorAll('.lib-chk:checked')].map(c => c.value);
       if (!libs.length) { showToast('Pick at least one media library.'); return; }
       const deep = document.getElementById('mediaDeepProbe').checked;
       const useAi = document.getElementById('mediaUseAi').checked;
+      const find_duplicates = document.getElementById('mediaFindDups').checked;
+      const clean_junk = document.getElementById('mediaCleanJunk').checked;
+      const organize_folders = document.getElementById('mediaOrganize').checked;
       const logEl = document.getElementById('mediaLog');
       document.getElementById('btnMediaPreview').disabled = true;
-      const res = await api('/api/media/preview', 'POST', { libraries: libs, deep_ffprobe: deep, use_ai: useAi });
+      const res = await api('/api/media/preview', 'POST', {
+        libraries: libs,
+        deep_ffprobe: deep,
+        use_ai: useAi,
+        find_duplicates,
+        clean_junk,
+        organize_folders,
+      });
       pollJob(res.job_id, logEl, j => {
         document.getElementById('btnMediaPreview').disabled = false;
         if (j.status === 'done' && j.result) {
+          currentMediaFilter = 'ALL';
           renderMediaPlan(j.result);
           showToast(`Preview ready: ${(j.result.actions || []).length} proposed change(s).`);
         } else {
@@ -1573,22 +1876,57 @@
       });
     }
 
+    function setMediaFilter(cat) {
+      currentMediaFilter = cat;
+      document.querySelectorAll('#mediaFilterBar .filter-btn').forEach(b => b.classList.toggle('active', b.dataset.cat === cat));
+      document.querySelectorAll('#mediaTableWrap tbody tr').forEach(tr => {
+        const match = (cat === 'ALL') || (tr.dataset.cat === cat);
+        tr.style.display = match ? '' : 'none';
+      });
+    }
+
+    function selectVisibleMedia(checked) {
+      document.querySelectorAll('#mediaTableWrap tbody tr').forEach(tr => {
+        if (tr.style.display === 'none') return;
+        const cb = tr.querySelector('.media-chk');
+        if (cb && !cb.disabled) cb.checked = checked;
+      });
+    }
+
+    function mediaActionCategory(type) {
+      if (type === 'DELETE_DUPLICATE') return 'DUPLICATES';
+      if (type === 'DELETE_SAMPLE' || type === 'DELETE_JUNK') return 'TRASH';
+      if (type === 'DELETE_CORRUPT') return 'CORRUPT';
+      return 'ORGANIZE';
+    }
+
     function renderMediaPlan(plan) {
       currentMediaPlan = plan;
       document.getElementById('mediaResultsCard').style.display = 'block';
       const st = plan.stats || {};
       document.getElementById('mediaStats').innerHTML = `
-        <div class="stat-box"><div class="num">${st.videos_playable || 0} / ${st.videos_checked || 0}</div><div class="lbl">Videos Verified Playable</div></div>
-        <div class="stat-box"><div class="num" style="color:var(--accent)">${st.moves_proposed || 0}</div><div class="lbl">Organize Moves</div></div>
+        <div class="stat-box"><div class="num">${st.videos_playable || 0} / ${st.videos_checked || 0}</div><div class="lbl">Playable Videos</div></div>
+        <div class="stat-box"><div class="num" style="color:var(--critical)">${st.duplicates_found || 0}</div><div class="lbl">Inferior Duplicates</div></div>
+        <div class="stat-box"><div class="num" style="color:var(--warn)">${(st.samples_found || 0) + (st.junk_found || 0)}</div><div class="lbl">Samples &amp; Extra Trash</div></div>
         <div class="stat-box"><div class="num" style="color:var(--danger)">${st.corrupt_found || 0}</div><div class="lbl">Corrupt Videos</div></div>
-        <div class="stat-box"><div class="num" style="color:var(--warn)">${st.junk_found || 0}</div><div class="lbl">Junk / .part Files</div></div>
-        <div class="stat-box"><div class="num" style="color:var(--ok)">${(st.protected_subtitles_count || 0) + (st.protected_audio_count || 0)}</div><div class="lbl">Subtitles &amp; Audio Safeguarded</div></div>
-        <div class="stat-box"><div class="num">${esc(st.estimated_reclaim_human || '0 B')}</div><div class="lbl">Space to Reclaim</div></div>
+        <div class="stat-box"><div class="num" style="color:var(--accent)">${st.moves_proposed || 0}</div><div class="lbl">Organize Moves</div></div>
+        <div class="stat-box"><div class="num" style="color:var(--ok)">${(st.protected_subtitles_count || 0) + (st.protected_audio_count || 0)}</div><div class="lbl">Subtitles &amp; Audio Safe</div></div>
+        <div class="stat-box"><div class="num" style="color:var(--cyan)">${esc(st.estimated_reclaim_human || '0 B')}</div><div class="lbl">Space to Reclaim</div></div>
       `;
       const actions = plan.actions || [];
+      const counts = { ALL: actions.length, DUPLICATES: 0, TRASH: 0, CORRUPT: 0, ORGANIZE: 0 };
+      actions.forEach(a => { counts[mediaActionCategory(a.type)]++; });
+      document.getElementById('mediaFilterBar').innerHTML = [
+        ['ALL', `All (${counts.ALL})`],
+        ['DUPLICATES', `Duplicates (${counts.DUPLICATES})`],
+        ['TRASH', `Samples & Trash (${counts.TRASH})`],
+        ['CORRUPT', `Corrupt (${counts.CORRUPT})`],
+        ['ORGANIZE', `Organize (${counts.ORGANIZE})`],
+      ].map(([k, lbl]) => `<button class="filter-btn ${k === currentMediaFilter ? 'active' : ''}" data-cat="${k}" onclick="setMediaFilter('${k}')">${lbl}</button>`).join('');
+
       const wrap = document.getElementById('mediaTableWrap');
       if (!actions.length) {
-        wrap.innerHTML = `<div class="empty-state">Your selected media libraries are already clean, playable, and organized for Jellyfin &amp; VLC!</div>`;
+        wrap.innerHTML = `<div class="empty-state">Your selected media libraries have zero duplicates, zero samples/trash, and are cleanly organized!</div>`;
         return;
       }
       wrap.innerHTML = `
@@ -1596,25 +1934,26 @@
           <thead>
             <tr>
               <th style="width:36px">Pick</th>
-              <th style="width:140px">Action</th>
-              <th>Source &rarr; Destination</th>
+              <th style="width:145px">Action</th>
+              <th>Source &rarr; Destination / Kept Copy</th>
               <th style="width:90px">Size</th>
               <th>Reason</th>
             </tr>
           </thead>
           <tbody>
             ${actions.map(a => `
-              <tr>
+              <tr data-cat="${mediaActionCategory(a.type)}">
                 <td><input type="checkbox" class="media-chk" value="${esc(a.id)}" ${a.checked_default ? 'checked' : ''} /></td>
                 <td><span class="badge ${esc(a.type)}">${esc(a.type.replace(/_/g, ' '))}</span></td>
                 <td>
                   <div class="path-cell">${esc(a.source)}</div>
                   ${a.destination ? `<span class="arrow">&rarr; ${esc(a.destination)}</span>` : ''}
+                  ${a.keep_winner ? `<div class="ai-note" style="color:var(--ok)">&#10003; Keeping better copy: <code>${esc(a.keep_winner)}</code></div>` : ''}
                 </td>
                 <td>${esc(a.size_human)}</td>
                 <td>
                   <div>${esc(a.reason)}</div>
-                  ${a.ai_used ? `<div class="ai-note" style="color:#93c5fd">Classified by Qwen 2.5 7B</div>` : ''}
+                  ${a.ai_used ? `<div class="ai-note" style="color:#93c5fd">Classified by Local AI</div>` : ''}
                 </td>
               </tr>
             `).join('')}
@@ -1850,7 +2189,7 @@
       if (!files.length) { showToast('Select at least one video file to compress.'); return; }
       const preset_id = document.getElementById('cmpPreset').value;
       const replace_mode = document.getElementById('cmpReplaceMode').value;
-      const modeDesc = replace_mode === 'recycle' ? 'move verified originals to Recycle Bin' : 'DELETE verified originals immediately';
+      const modeDesc = replace_mode === 'recycle' ? 'move verified originals to Recycle Bin / Trash' : 'DELETE verified originals immediately';
       if (!confirm(`Start compressing ${files.length} video file(s)?\n\nAll audio tracks, subtitles & fonts are copied losslessly. After ffprobe verification, this will ${modeDesc}.`)) return;
       const res = await api('/api/compress/start', 'POST', { files, preset_id, replace_mode });
       if (res.ok) {
@@ -1927,7 +2266,101 @@
       }
     }
 
+    let _wasActivityBusy = false;
+    let _lastActiveLabel = '';
+    let _activeJobTab = '';
+    let _hideDoneTimer = null;
+
+    function jumpToActiveTab() {
+      if (_activeJobTab) switchTab(_activeJobTab);
+    }
+
+    function inferTabForActivity(ai, cmp, jobs) {
+      if (cmp.running) return 'compress';
+      if (ai.busy) {
+        const t = (ai.current_task || '').toLowerCase();
+        if (t.includes('chat')) return 'chat';
+        if (t.includes('security') || t.includes('triage')) return 'security';
+        if (t.includes('classif')) return 'media';
+        return 'chat';
+      }
+      if (jobs.length) {
+        const k = (jobs[0].kind || '').toLowerCase();
+        if (k.includes('compress')) return 'compress';
+        if (k.includes('media')) return 'media';
+        if (k.includes('policy')) return 'policies';
+        if (k.includes('single-file')) return 'security';
+        if (k.includes('channel')) return 'ampchor';
+        return 'security';
+      }
+      return '';
+    }
+
+    async function pollActivityBar() {
+      try {
+        const a = await api('/api/activity');
+        const barEl = document.getElementById('activityBar');
+        const mainEl = document.getElementById('activityMain');
+        const metaEl = document.getElementById('activityMeta');
+        const fillEl = document.getElementById('activityFill');
+        const jumpBtn = document.getElementById('activityJumpBtn');
+
+        const ai = a.ai || {};
+        const cmp = a.compressor || {};
+        const jobs = a.running_jobs || [];
+        const isBusy = !!(ai.busy || cmp.running || jobs.length);
+
+        if (isBusy) {
+          clearTimeout(_hideDoneTimer);
+          _wasActivityBusy = true;
+          _activeJobTab = inferTabForActivity(ai, cmp, jobs);
+          barEl.classList.remove('done');
+          barEl.classList.add('open');
+          jumpBtn.style.display = _activeJobTab ? 'inline-block' : 'none';
+
+          if (ai.busy) {
+            _lastActiveLabel = `AI (${ai.model}): ${ai.current_task}`;
+            mainEl.innerHTML = `<span class="dot pulse"></span><span>Local AI Working (${esc(ai.model)}): ${esc(ai.current_task)}</span>`;
+            metaEl.textContent = `${ai.elapsed_sec}s elapsed${jobs.length ? ' | ' + jobs.length + ' job(s)' : ''}${cmp.running ? ' | Compressor ' + cmp.current_pct + '%' : ''}`;
+            fillEl.classList.add('indeterminate');
+            fillEl.style.width = '35%';
+          } else if (cmp.running) {
+            const pct = Math.min(100, Math.max(2, Number(cmp.current_pct || 0)));
+            _lastActiveLabel = `Compressed ${cmp.current_file} (${cmp.total_saved_human} saved)`;
+            mainEl.innerHTML = `<span class="dot pulse"></span><span>Compressing (${cmp.completed_files}/${cmp.total_files}): ${esc(cmp.current_file)} &mdash; ${pct}% ${cmp.current_speed ? '(' + esc(cmp.current_speed) + ')' : ''}</span>`;
+            metaEl.textContent = `Saved so far: ${cmp.total_saved_human}`;
+            fillEl.classList.remove('indeterminate');
+            fillEl.style.width = pct + '%';
+          } else {
+            const j = jobs[0];
+            const detail = (j.last_log || '').replace(/^\[[^\]]+\]\s*/, '');
+            _lastActiveLabel = j.kind;
+            mainEl.innerHTML = `<span class="dot pulse"></span><span>${esc(j.kind)}: ${esc(detail || 'Working...')}</span>`;
+            metaEl.textContent = `Started ${j.started_at}${jobs.length > 1 ? ' | +' + (jobs.length - 1) + ' more' : ''}`;
+            fillEl.classList.add('indeterminate');
+            fillEl.style.width = '35%';
+          }
+        } else if (_wasActivityBusy) {
+          _wasActivityBusy = false;
+          barEl.classList.add('open', 'done');
+          jumpBtn.style.display = _activeJobTab ? 'inline-block' : 'none';
+          mainEl.innerHTML = `<span class="dot ok"></span><span>Finished &mdash; ${esc(_lastActiveLabel || 'Task complete')}</span>`;
+          metaEl.textContent = ai.last_finished_at ? `Completed at ${ai.last_finished_at}` : 'Done';
+          fillEl.classList.remove('indeterminate');
+          fillEl.style.width = '100%';
+          clearTimeout(_hideDoneTimer);
+          _hideDoneTimer = setTimeout(() => {
+            barEl.classList.remove('open', 'done');
+            fillEl.style.width = '0%';
+          }, 3500);
+        }
+      } catch (e) {}
+    }
+
     refreshStatus();
+    loadShieldAndPolicies();
+    pollActivityBar();
+    setInterval(pollActivityBar, 1200);
   </script>
 </body>
 </html>

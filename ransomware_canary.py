@@ -14,7 +14,6 @@ If any canary is modified, encrypted, deleted, or renamed (e.g., `.locked`/`.cry
   4. Also checks Windows Defender's native kernel-level Controlled Folder Access status.
 """
 
-import ctypes
 import hashlib
 import json
 import os
@@ -24,25 +23,43 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from platform_utils import (
+    IS_MACOS,
+    IS_WINDOWS,
+    clear_hidden_attribute,
+    expand_path,
+    popen_no_window_kwargs,
+    resume_process_pid,
+    set_hidden_attribute,
+    suspend_process_pid,
+    terminate_process_pid,
+)
+
 BASE_DIR = Path(__file__).resolve().parent
 
-CANARY_PREFIX = "00_lg_canary_"
+CANARY_PREFIX = "00_lg_canary_" if IS_WINDOWS else ".00_lg_canary_"
 CANARY_FILENAMES = (
     f"{CANARY_PREFIX}docs.txt",
     f"{CANARY_PREFIX}backup.pdf",
 )
 
-FILE_ATTRIBUTE_HIDDEN = 0x02
-
 PROTECTED_PROCESS_NAMES = {
+    # Windows core
     "system", "idle", "registry", "smss", "csrss", "wininit", "services",
     "lsass", "svchost", "winlogon", "dwm", "explorer", "taskhostw", "sihost",
     "ctfmon", "fontdrvhost", "runtimebroker", "searchindexer", "searchhost",
     "msmpeng", "mpcmdrun", "nissrv", "securityhealthservice", "securityhealthsystray",
     "shellexperiencehost", "startmenuexperiencehost", "audiodg", "spoolsv",
-    "conhost", "cmd", "powershell", "pwsh", "python", "pythonw",
-    "ollama", "jellyfin", "jellyfin.windows.tray", "qbittorrent", "ampchor",
-    "chrome", "msedge", "firefox", "discord", "steam", "steamwebhelper",
+    "conhost", "cmd", "powershell", "pwsh", "python", "pythonw", "python3",
+    # macOS & Linux core
+    "launchd", "kernel_task", "windowserver", "finder", "dock", "loginwindow",
+    "systemuiserver", "spotlight", "mds", "mds_stores", "cfprefsd", "distnoted",
+    "systemd", "init", "kthreadd", "sshd", "dbus-daemon", "xorg", "xwayland",
+    "gnome-shell", "plasmashell", "kwin_wayland", "kwin_x11", "pipewire", "pulseaudio",
+    "bash", "zsh", "sh", "fish", "tmux", "screen", "sudo", "su", "clamd", "freshclam",
+    # Common user/media apps
+    "ollama", "jellyfin", "jellyfin.windows.tray", "qbittorrent", "qbittorrent-nox", "ampchor",
+    "chrome", "chromium", "msedge", "firefox", "safari", "discord", "steam", "steamwebhelper",
 }
 
 
@@ -61,68 +78,15 @@ def _sha256_file(path: Path) -> Optional[str]:
         return None
 
 
-def _set_hidden_windows(path: Path) -> None:
-    try:
-        ctypes.windll.kernel32.SetFileAttributesW(str(path), FILE_ATTRIBUTE_HIDDEN)
-    except Exception:
-        pass
-
-
-def suspend_process_pid(pid: int) -> Dict[str, Any]:
-    """Suspends (freezes) a running process by PID via ntdll.NtSuspendProcess."""
-    if pid <= 4 or pid == os.getpid():
-        return {"ok": False, "error": "Safety block: refusing to suspend system or self PID."}
-    PROCESS_SUSPEND_RESUME = 0x0800
-    try:
-        handle = ctypes.windll.kernel32.OpenProcess(PROCESS_SUSPEND_RESUME, False, int(pid))
-        if not handle:
-            return {"ok": False, "error": f"Could not open PID {pid} (may require Administrator rights)."}
-        try:
-            ntstatus = ctypes.windll.ntdll.NtSuspendProcess(handle)
-            if ntstatus == 0:
-                return {"ok": True, "pid": pid, "message": f"Suspended (frozen) PID {pid}."}
-            return {"ok": False, "error": f"NtSuspendProcess returned status {ntstatus}."}
-        finally:
-            ctypes.windll.kernel32.CloseHandle(handle)
-    except Exception as exc:
-        return {"ok": False, "error": str(exc)}
-
-
-def resume_process_pid(pid: int) -> Dict[str, Any]:
-    """Resumes a previously suspended process by PID."""
-    PROCESS_SUSPEND_RESUME = 0x0800
-    try:
-        handle = ctypes.windll.kernel32.OpenProcess(PROCESS_SUSPEND_RESUME, False, int(pid))
-        if not handle:
-            return {"ok": False, "error": f"Could not open PID {pid}."}
-        try:
-            ntstatus = ctypes.windll.ntdll.NtResumeProcess(handle)
-            return {"ok": ntstatus == 0, "pid": pid, "message": f"Resumed PID {pid}." if ntstatus == 0 else f"Status {ntstatus}"}
-        finally:
-            ctypes.windll.kernel32.CloseHandle(handle)
-    except Exception as exc:
-        return {"ok": False, "error": str(exc)}
-
-
-def terminate_process_pid(pid: int) -> Dict[str, Any]:
-    """Terminates a user-confirmed malicious process by PID."""
-    if pid <= 4 or pid == os.getpid():
-        return {"ok": False, "error": "Safety block: refusing to terminate system or self PID."}
-    PROCESS_TERMINATE = 0x0001
-    try:
-        handle = ctypes.windll.kernel32.OpenProcess(PROCESS_TERMINATE, False, int(pid))
-        if not handle:
-            return {"ok": False, "error": f"Could not open PID {pid} (may require Administrator rights)."}
-        try:
-            ok = ctypes.windll.kernel32.TerminateProcess(handle, 1)
-            return {"ok": bool(ok), "pid": pid, "message": f"Terminated PID {pid}." if ok else "TerminateProcess failed."}
-        finally:
-            ctypes.windll.kernel32.CloseHandle(handle)
-    except Exception as exc:
-        return {"ok": False, "error": str(exc)}
-
-
 def get_controlled_folder_access_status() -> Dict[str, Any]:
+    if not IS_WINDOWS:
+        os_lbl = "macOS" if IS_MACOS else "Linux"
+        return {
+            "state_code": -2,
+            "label": f"N/A ({os_lbl} — Canary Active)",
+            "enabled": False,
+            "protected_folders_count": 0,
+        }
     ps = (
         "try { "
         "$p = Get-MpPreference -ErrorAction Stop; "
@@ -138,7 +102,7 @@ def get_controlled_folder_access_status() -> Dict[str, Any]:
             capture_output=True,
             text=True,
             timeout=10,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            **popen_no_window_kwargs(),
         )
         data = json.loads(proc.stdout.strip() or '{"state":-1,"folders_count":0}')
         state_map = {0: "Disabled", 1: "Enabled", 2: "Audit Mode", 3: "Block Disk Modification"}
@@ -154,7 +118,51 @@ def get_controlled_folder_access_status() -> Dict[str, Any]:
 
 
 def find_suspect_processes() -> List[Dict[str, Any]]:
-    """Finds unsigned non-system processes currently running (ordered by CPU/memory activity)."""
+    """Finds unsigned / non-system processes currently running (ordered by CPU activity)."""
+    my_pid = os.getpid()
+    if not IS_WINDOWS:
+        try:
+            proc = subprocess.run(
+                ["ps", "-eo", "pid=,pcpu=,comm=,args="],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            if proc.returncode != 0:
+                return []
+            candidates: List[Dict[str, Any]] = []
+            safe_prefixes = ("/system/", "/usr/", "/bin/", "/sbin/", "/lib/", "/opt/homebrew/", "/applications/utilities/")
+            for line in proc.stdout.splitlines():
+                parts = line.strip().split(None, 3)
+                if len(parts) < 3:
+                    continue
+                try:
+                    pid = int(parts[0])
+                    cpu = float(parts[1])
+                except ValueError:
+                    continue
+                if pid <= 4 or pid == my_pid:
+                    continue
+                comm = Path(parts[2]).name
+                name_low = comm.lower()
+                if name_low in PROTECTED_PROCESS_NAMES:
+                    continue
+                cmdline = parts[3] if len(parts) > 3 else parts[2]
+                exe_token = cmdline.split()[0] if cmdline else comm
+                if exe_token.lower().startswith(safe_prefixes):
+                    continue
+                candidates.append({
+                    "pid": pid,
+                    "name": comm,
+                    "path": cmdline[:240],
+                    "signature": "Unverified",
+                    "cpu": round(cpu, 1),
+                })
+            candidates.sort(key=lambda x: x["cpu"], reverse=True)
+            return candidates[:10]
+        except Exception:
+            return []
+
     ps = r"""
 $out = @()
 $procs = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Id -gt 4 } | Sort-Object CPU -Descending | Select-Object -First 45
@@ -185,7 +193,7 @@ ConvertTo-Json -InputObject $out -Compress -Depth 3
             capture_output=True,
             text=True,
             timeout=15,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            **popen_no_window_kwargs(),
         )
         raw = proc.stdout.strip()
         if not raw:
@@ -194,7 +202,6 @@ ConvertTo-Json -InputObject $out -Compress -Depth 3
         if isinstance(rows, dict):
             rows = [rows]
         filtered = []
-        my_pid = os.getpid()
         for r in rows:
             pid = int(r.get("pid", 0))
             name_low = str(r.get("name", "")).lower()
@@ -245,7 +252,7 @@ class RansomwareCanary:
             home / "OneDrive" / "Desktop",
         ]
         for lib in self.config.get("media_libraries", {}).values():
-            lp = lib.get("path")
+            lp = expand_path(lib.get("path", ""))
             if lp:
                 candidates.append(Path(lp))
 
@@ -284,14 +291,11 @@ class RansomwareCanary:
                     # Write if missing or previously tampered
                     need_write = not fpath.exists() or _sha256_file(fpath) != _sha256_bytes(content)
                     if need_write:
-                        # Clear hidden attr before overwrite on Windows if exists
+                        # Clear hidden attr before overwrite if exists
                         if fpath.exists():
-                            try:
-                                ctypes.windll.kernel32.SetFileAttributesW(str(fpath), 0x80)
-                            except Exception:
-                                pass
+                            clear_hidden_attribute(fpath)
                         fpath.write_bytes(content)
-                    _set_hidden_windows(fpath)
+                    set_hidden_attribute(fpath)
                     deployed.append({
                         "id": f"can-{token[:8]}",
                         "folder": str(folder),
@@ -314,7 +318,7 @@ class RansomwareCanary:
             p = Path(c["path"])
             if p.exists():
                 try:
-                    ctypes.windll.kernel32.SetFileAttributesW(str(p), 0x80)
+                    clear_hidden_attribute(p)
                     p.unlink()
                     removed += 1
                 except Exception:
@@ -404,7 +408,7 @@ class RansomwareCanary:
         p = Path(target["path"])
         try:
             if p.exists():
-                ctypes.windll.kernel32.SetFileAttributesW(str(p), 0x80)
+                clear_hidden_attribute(p)
             p.write_bytes(b"SIMULATED_RANSOMWARE_ENCRYPTION_DRILL_" + os.urandom(32))
             events = self.check_integrity()
             # Repair the canary immediately after verifying detection!
