@@ -1,0 +1,3 @@
+# Optional native desktop GUI runtime (WebView2 on Windows, WKWebView on macOS, WebKit on Linux)
+# The core backend and CLI remain 100% Python standard library only.
+pywebview>=6.0

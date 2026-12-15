@@ -659,6 +659,45 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.send_error(404)
 
 
+def start_embedded_server() -> tuple:
+    """Starts the Local Guardian AI backend in a background thread for the native desktop GUI.
+    Returns (httpd_or_None, url, owns_server)."""
+    host = CONFIG.get("dashboard_host", "127.0.0.1")
+    port = int(CONFIG.get("dashboard_port", 8765))
+    url = f"http://{host}:{port}"
+
+    # Check if an instance is already serving on this port
+    try:
+        import urllib.request
+        with urllib.request.urlopen(f"{url}/api/status", timeout=1.2) as resp:
+            if resp.status == 200:
+                return None, url, False
+    except Exception:
+        pass
+
+    threading.Thread(target=AI.ensure_ollama_running, daemon=True).start()
+    SERVICES.allowlist_installed_builtins()
+    SHIELD.start()
+
+    httpd = ThreadingHTTPServer((host, port), DashboardHandler)
+    t = threading.Thread(target=httpd.serve_forever, daemon=True)
+    t.start()
+    return httpd, url, True
+
+
+def stop_embedded_server(httpd: Any) -> None:
+    try:
+        SHIELD.stop()
+    except Exception:
+        pass
+    if httpd is not None:
+        try:
+            httpd.shutdown()
+            httpd.server_close()
+        except Exception:
+            pass
+
+
 def main() -> None:
     host = CONFIG.get("dashboard_host", "127.0.0.1")
     port = int(CONFIG.get("dashboard_port", 8765))

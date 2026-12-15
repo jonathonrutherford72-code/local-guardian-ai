@@ -374,6 +374,8 @@
     .subtab-badge.show { display: inline-block; }
     .sub-panel { display: none; }
     .sub-panel.active { display: block; }
+    .desktop-only { display: none; }
+    body.desktop-app .desktop-only { display: inline-flex; }
 
     .card {
       background: linear-gradient(180deg, rgba(20, 28, 49, 0.94), rgba(13, 19, 35, 0.97));
@@ -754,6 +756,7 @@
           <p class="desc">Paste any file path (or right-click any file in your File Manager &rarr; <b>Scan with Local Guardian AI</b>).</p>
           <div class="chat-input-row">
             <input type="text" id="singleFilePath" placeholder="e.g. C:\Users\...\Downloads\setup.exe or ~/Downloads/file.sh" />
+            <button class="btn desktop-only" type="button" onclick="pickFileInto('singleFilePath')">Browse...</button>
             <button class="btn primary" id="btnScanSingle" onclick="scanSingleFile()">Scan File</button>
           </div>
           <div class="log-box" id="singleFileLog"></div>
@@ -834,6 +837,7 @@
               <option value="ip">IP Address</option>
             </select>
             <input type="text" id="polValue" placeholder="Path, name, SHA-256, or IP..." style="flex:1;min-width:220px;background:#090e1d;color:var(--text);border:1px solid var(--border);padding:8px 12px;border-radius:8px;" />
+            <button class="btn desktop-only" type="button" onclick="pickFileInto('polValue')">Browse...</button>
             <input type="text" id="polNote" placeholder="Note (optional)" style="width:180px;background:#090e1d;color:var(--text);border:1px solid var(--border);padding:8px 12px;border-radius:8px;" />
             <button class="btn primary" onclick="addCustomPolicy()">Add Policy</button>
           </div>
@@ -1051,7 +1055,10 @@
       </div>
       <div class="field">
         <label>Executable Path (optional — enables Launch &amp; Auto-Allowlist)</label>
-        <input type="text" id="newSvcExe" placeholder="e.g., C:\Program Files\Plex\Plex Media Server\Plex Media Server.exe" />
+        <div style="display:flex;gap:8px;align-items:center;">
+          <input type="text" id="newSvcExe" placeholder="e.g., C:\Program Files\Plex\Plex Media Server\Plex Media Server.exe" style="flex:1;" />
+          <button class="btn desktop-only" type="button" onclick="pickFileInto('newSvcExe')">Browse...</button>
+        </div>
       </div>
       <div class="field">
         <label>Process Name Match (optional — auto-inferred if blank)</label>
@@ -1096,6 +1103,39 @@
 
     function esc(s) {
       return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    function _enableDesktopMode() {
+      if (window.pywebview && window.pywebview.api) {
+        document.body.classList.add('desktop-app');
+        const badge = document.getElementById('osBadge');
+        if (badge && !badge.textContent.includes('Desktop App')) {
+          badge.textContent = badge.textContent + ' Desktop App';
+        }
+      }
+    }
+    window.addEventListener('pywebviewready', _enableDesktopMode);
+    setTimeout(_enableDesktopMode, 400);
+
+    async function pickFileInto(inputId) {
+      if (window.pywebview && window.pywebview.api && window.pywebview.api.pick_file) {
+        try {
+          const picked = await window.pywebview.api.pick_file();
+          if (picked) {
+            const el = document.getElementById(inputId);
+            if (el) el.value = picked;
+          }
+        } catch (e) {}
+      }
+    }
+
+    function openExternalUrl(url) {
+      if (!url) return;
+      if (window.pywebview && window.pywebview.api && window.pywebview.api.open_external) {
+        window.pywebview.api.open_external(url);
+      } else {
+        window.open(url, '_blank');
+      }
     }
 
     function toggleAllCheckboxes(cls, checked) {
@@ -1215,7 +1255,7 @@
           ${activeSvc ? `
             <div class="drop-sep"></div>
             <button class="drop-item" onclick="closeAllDrops(); launchService('${esc(activeSvc.id)}')"><span class="left">Launch ${esc(activeSvc.name)}</span></button>
-            ${activeSvc.web_url ? `<button class="drop-item" onclick="closeAllDrops(); window.open('${esc(activeSvc.web_url)}','_blank')"><span class="left">Open ${esc(activeSvc.name)} Web UI</span></button>` : ''}
+            ${activeSvc.web_url ? `<button class="drop-item" onclick="closeAllDrops(); openExternalUrl('${esc(activeSvc.web_url)}')"><span class="left">Open ${esc(activeSvc.name)} Web UI</span></button>` : ''}
           ` : ''}
           <div class="drop-sep"></div>
           <button class="drop-item" onclick="openAddServiceModal()"><span class="left" style="color:var(--accent)">+ Add Custom Service...</span></button>
@@ -1259,7 +1299,7 @@
         const defCli = !!(s.defender && (s.defender.mpcmdrun_available || s.defender.av_available));
         const osName = (s.platform && s.platform.os_name) || 'Cross-Platform';
         const osBadgeEl = document.getElementById('osBadge');
-        if (osBadgeEl) osBadgeEl.textContent = osName;
+        if (osBadgeEl) osBadgeEl.textContent = document.body.classList.contains('desktop-app') ? (osName + ' Desktop App') : osName;
         defBtn.innerHTML = `<span class="dot ${defOk ? 'ok' : (defCli ? 'warn' : 'bad')}"></span><span>${esc(shortAv)}: ${defOk ? 'Active' : (defCli ? 'CLI' : 'Shield Only')}</span><span class="caret">&#9662;</span>`;
         defMenu.innerHTML = `
           <div class="drop-header">${esc(avName)} &bull; ${esc((s.defender && s.defender.sig_version) || 'Ready')}</div>
@@ -1276,7 +1316,7 @@
         qbBtn.innerHTML = `<span class="dot ${qb.online ? 'ok' : 'warn'}"></span><span>qBittorrent: ${qb.online ? (qb.active_downloads + ' Active') : 'Idle'}</span><span class="caret">&#9662;</span>`;
         qbMenu.innerHTML = `
           <div class="drop-header">${qb.online ? 'WebUI Connected' : 'qBittorrent Not Running'}</div>
-          ${qb.online && qb.web_url ? `<button class="drop-item" onclick="closeAllDrops(); window.open('${esc(qb.web_url)}','_blank')"><span class="left">Open qBittorrent WebUI</span></button>` : ''}
+          ${qb.online && qb.web_url ? `<button class="drop-item" onclick="closeAllDrops(); openExternalUrl('${esc(qb.web_url)}')"><span class="left">Open qBittorrent WebUI</span></button>` : ''}
           <button class="drop-item" onclick="closeAllDrops(); switchTab('media')"><span class="left">Open Media Organizer</span></button>
           <button class="drop-item" onclick="openAddServiceModal()"><span class="left" style="color:var(--accent)">+ Add Another Downloader...</span></button>
         `;
@@ -1582,7 +1622,7 @@
                       <div class="btn-row">
                         ${!isAct ? `<button class="btn" onclick="selectService('${esc(sv.id)}')">Set Active</button>` : ''}
                         ${sv.exe_path ? `<button class="btn primary" onclick="launchService('${esc(sv.id)}')">Launch</button>` : ''}
-                        ${sv.web_url ? `<button class="btn" onclick="window.open('${esc(sv.web_url)}','_blank')">Web UI</button>` : ''}
+                        ${sv.web_url ? `<button class="btn" onclick="openExternalUrl('${esc(sv.web_url)}')">Web UI</button>` : ''}
                         <button class="btn success" onclick="allowlistService('${esc(sv.id)}')">Trust</button>
                         ${!sv.builtin ? `<button class="btn danger" onclick="removeService('${esc(sv.id)}')">Remove</button>` : ''}
                       </div>

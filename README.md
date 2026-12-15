@@ -64,7 +64,8 @@ Running a self-hosted home media hub (such as **Jellyfin**, **Plex**, or **VLC**
 ## Requirements
 
 - **Windows 10/11**, **macOS**, or **Linux**
-- **Python 3.10+** *(uses the Python standard library only — no `pip install` needed)*
+- **Python 3.10+**
+- **`pywebview`** (`pip install -r requirements.txt`) for the **standalone native desktop GUI window** (zero Chrome/Edge browser chrome & zero visible CLI window — uses WebView2 on Windows, WKWebView on macOS, WebKit on Linux; falls back cleanly to browser mode if omitted)
 - **Ollama** installed locally with at least one model pulled (e.g., `ollama pull huihui_ai/qwen3-abliterated:8b` or `ollama pull qwen2.5:7b`)
 - **`ffmpeg` & `ffprobe`** *(included with Ampchor, Jellyfin, Homebrew `brew install ffmpeg`, or Linux `apt install ffmpeg`)* for playability verification, duplicate quality ranking, and video compression
 - **Native AV Engine**: **Microsoft Defender** *(built into Windows)* or optional **ClamAV** (`brew install clamav` / `apt install clamav`) on macOS & Linux
@@ -79,26 +80,33 @@ Running a self-hosted home media hub (such as **Jellyfin**, **Plex**, or **VLC**
    cd local-guardian-ai
    ```
 
-2. **Pull a local Ollama model**
+2. **Install the native desktop GUI runtime**
+   ```bash
+   pip install -r requirements.txt
+   ```
+
+3. **Pull a local Ollama model**
    ```bash
    ollama pull huihui_ai/qwen3-abliterated:8b
    ```
 
-3. **Launch the local dashboard** *(automatically creates an OS-native `config.json` on first run)*
-   - **Windows**: Double-click `launch_dashboard.bat` or run `python server.py`
+4. **Launch the standalone Desktop App** *(automatically creates an OS-native `config.json` on first run — no browser or terminal window needed)*
+   - **Windows**: Double-click `LocalGuardianAI.pyw` or `launch_dashboard.bat` *(runs silently via `pythonw.exe`)*
    - **macOS / Linux**:
      ```bash
      chmod +x launch_dashboard.sh
      ./launch_dashboard.sh
      ```
-     *(or run `python3 server.py`)*
-   Your browser will open `http://127.0.0.1:8765`. Edit `config.json` to point `media_libraries` and `security_scan_paths` to your local drives/mounts.
+   *(Pass `--web` to either launcher or run `python server.py` if you prefer opening `http://127.0.0.1:8765` in a browser.)*
 
 ---
 
 ## Project Structure
 
 ```text
+├── desktop_app.py        # Standalone native desktop GUI (WebView2 / WKWebView / WebKit, dark title bar, native file picker)
+├── LocalGuardianAI.pyw   # Windowless Windows launcher (opens native GUI via pythonw.exe with zero console)
+├── requirements.txt      # Native desktop GUI dependency (pywebview>=6.0)
 ├── platform_utils.py     # Cross-platform OS abstraction (Windows, macOS, Linux notifications, Trash, signals, mounts)
 ├── ai_engine.py          # Local Ollama HTTP client (JSON triage, naming, offline chat, live AI activity)
 ├── threat_intel.py       # Auto-updating local SQLite Threat DB (69k+ hashes/IPs/domains + allow/blocklist)
